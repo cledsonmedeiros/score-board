@@ -50,6 +50,7 @@
     <LazyViewTeamsModal
       v-if="showViewModal"
       :teams="store.allTeams"
+      :bench="store.bench"
       @close="showViewModal = false"
     />
 

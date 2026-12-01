@@ -93,6 +93,7 @@ export interface Teams {
 const STORAGE_KEY = PLAYER_STORAGE_KEYS.players
 const TEAMS_STORAGE_KEY = PLAYER_STORAGE_KEYS.teams
 const ALL_TEAMS_STORAGE_KEY = PLAYER_STORAGE_KEYS.allTeams
+const BENCH_STORAGE_KEY = PLAYER_STORAGE_KEYS.bench
 const CONSTRAINTS_STORAGE_KEY = 'scoreboard-constraints'
 
 export const useScoreboardStore = defineStore('scoreboard', {
@@ -103,6 +104,7 @@ export const useScoreboardStore = defineStore('scoreboard', {
       blue: { name: 'EQUIPE 2', score: 0, members: [] },
     } as Teams,
     allTeams: [] as Team[], // Para sortear múltiplas equipes
+    bench: [] as Player[], // Quem ficou de fora no último sorteio
     pairRules: [] as PairRule[],
   }),
 
@@ -355,6 +357,7 @@ export const useScoreboardStore = defineStore('scoreboard', {
         blue: { name: 'EQUIPE 2', score: 0, members: [] },
       }
       this.allTeams = []
+      this.bench = []
 
       this.savePlayers()
       this.saveTeams()
@@ -543,6 +546,20 @@ export const useScoreboardStore = defineStore('scoreboard', {
         } catch (e) {
           console.error('Erro ao carregar o sorteio de equipes:', e)
         }
+        try {
+          const bench = JSON.parse(
+            localStorage.getItem(BENCH_STORAGE_KEY) ?? '[]',
+          )
+          if (Array.isArray(bench)) {
+            this.bench = this.normalizeStoredTeam({
+              name: '',
+              score: 0,
+              members: bench,
+            }).members
+          }
+        } catch (e) {
+          console.error('Erro ao carregar quem ficou de fora:', e)
+        }
       }
     },
 
@@ -558,6 +575,7 @@ export const useScoreboardStore = defineStore('scoreboard', {
           ALL_TEAMS_STORAGE_KEY,
           JSON.stringify(this.allTeams),
         )
+        localStorage.setItem(BENCH_STORAGE_KEY, JSON.stringify(this.bench))
       }
     },
 
@@ -799,6 +817,7 @@ export const useScoreboardStore = defineStore('scoreboard', {
         teams.forEach((team) => {
           team.members = mergeMembers(team.members, { ...keep }, ids)
         })
+        this.bench = mergeMembers(this.bench, { ...keep }, ids)
 
         groups++
         removed += ids.length
@@ -832,6 +851,7 @@ export const useScoreboardStore = defineStore('scoreboard', {
       )
       const { teams, bench } = drawer.draw(strategy)
       this.allTeams = teams
+      this.bench = bench
 
       // Atualizar times red e blue com os primeiros da lista
       if (this.allTeams[0]) this.teams.red = { ...this.allTeams[0] }
@@ -850,6 +870,7 @@ export const useScoreboardStore = defineStore('scoreboard', {
       }))
 
       this.allTeams = teamsWithScores
+      this.bench = []
 
       // Atualizar times red e blue com os primeiros da lista
       if (this.allTeams[0]) this.teams.red = { ...this.allTeams[0] }
@@ -951,6 +972,7 @@ export const useScoreboardStore = defineStore('scoreboard', {
         blue: { name: 'EQUIPE 2', score: 0, members: [] },
       }
       this.allTeams = []
+      this.bench = []
       this.pairRules = []
 
       // Limpa o localStorage
@@ -958,6 +980,7 @@ export const useScoreboardStore = defineStore('scoreboard', {
         localStorage.removeItem(STORAGE_KEY)
         localStorage.removeItem(TEAMS_STORAGE_KEY)
         localStorage.removeItem(ALL_TEAMS_STORAGE_KEY)
+        localStorage.removeItem(BENCH_STORAGE_KEY)
         localStorage.removeItem(CONSTRAINTS_STORAGE_KEY)
       }
     },
