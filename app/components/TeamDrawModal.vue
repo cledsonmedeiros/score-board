@@ -22,8 +22,8 @@
     </div>
 
     <!-- Preview das Equipes Sorteadas -->
-    <div v-else-if="showPreview && previewTeams">
-      <DrawPreview :teams="previewTeams" :bench="previewBench" />
+    <div v-else-if="showPreview">
+      <DrawPreview />
     </div>
 
     <!-- Configuração do Sorteio -->
@@ -406,8 +406,6 @@ const numberOfTeams = ref(
   Math.max(MIN_TEAMS, Math.min(DEFAULT_TEAMS, store.enabledPlayers.length)),
 )
 const drawType = ref<'balanced' | 'random'>('balanced')
-const previewTeams = ref<Team[] | null>(null)
-const previewBench = ref<Player[]>([])
 /**
  * Vazio = todos jogam (tamanhos diferem em no máximo 1). O padrão é limitado
  * ao que cabe com os jogadores habilitados, para não abrir já inválido.
@@ -476,7 +474,10 @@ const teamSizeLabel = computed(() => {
       return `Máximo de ${maxPlayersPerTeam.value} por equipe com ${teams} ${teamsWord} e ${total} jogadores`
     }
     const bench = total - teams * size
-    const benchLabel = bench > 0 ? ` · ${bench} de fora` : ''
+    const benchLabel =
+      bench > 0
+        ? ` + 1 de ${bench} ${plural(bench, 'jogador', 'jogadores')}`
+        : ''
     return `${teams} ${teamsWord} de ${size} ${plural(size, 'jogador', 'jogadores')}${benchLabel}`
   }
 
@@ -528,15 +529,7 @@ const handleDraw = () => {
       return
     }
 
-    const { teams, bench } = store.drawTeams(
-      numberOfTeams.value,
-      drawType.value,
-      fixedTeamSize.value,
-    )
-
-    // Guardar preview das equipes (cópia profunda)
-    previewTeams.value = JSON.parse(JSON.stringify(teams))
-    previewBench.value = bench
+    store.drawTeams(numberOfTeams.value, drawType.value, fixedTeamSize.value)
     showPreview.value = true
   } catch (error) {
     console.error('Erro ao sortear equipes:', error)
@@ -561,8 +554,6 @@ const confirmTeams = () => {
 
 const backToConfig = () => {
   showPreview.value = false
-  previewTeams.value = null
-  previewBench.value = []
 }
 
 // Funções do modo manual
