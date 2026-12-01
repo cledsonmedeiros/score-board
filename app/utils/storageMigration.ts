@@ -9,6 +9,7 @@ export const PLAYER_STORAGE_KEYS = {
   players: 'scoreboard-players',
   teams: 'scoreboard-teams',
   allTeams: 'scoreboard-all-teams',
+  bench: 'scoreboard-bench',
 } as const
 
 type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem'>

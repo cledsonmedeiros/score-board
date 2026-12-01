@@ -62,6 +62,26 @@
         <!-- Info da Equipe -->
         <TeamSummaryLine class="mt-auto" :team="team" />
       </div>
+
+      <!-- Quem ficou de fora -->
+      <div
+        v-if="bench.length > 0"
+        class="flex flex-col rounded-lg border-2 border-dashed border-gray-300
+          bg-gray-50 p-3"
+        data-testid="view-bench"
+      >
+        <h3 class="mb-2 text-base font-bold text-gray-700">
+          🪑 De fora ({{ bench.length }})
+        </h3>
+        <div class="grid grid-cols-2 content-start gap-2">
+          <PlayerBadge
+            v-for="player in bench"
+            :key="player.id"
+            :player="player"
+            layout="vertical"
+          />
+        </div>
+      </div>
     </div>
 
     <!-- Aviso se não houver equipes -->
@@ -111,9 +131,13 @@ defineEmits<{
   close: []
 }>()
 
-const props = defineProps<{
-  teams: Team[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    teams: Team[]
+    bench?: Player[]
+  }>(),
+  { bench: () => [] },
+)
 
 const store = useScoreboardStore()
 
@@ -168,6 +192,14 @@ const shareTeams = async () => {
 
     shareText += '\n'
   })
+
+  if (props.bench.length > 0) {
+    shareText += `🪑 De fora · ${props.bench.length} jogador${props.bench.length > 1 ? 'es' : ''}\n`
+    props.bench.forEach((player) => {
+      shareText += `• ${player.name}\n`
+    })
+    shareText += '\n'
+  }
 
   // Usar Web Share API se disponível
   if (navigator.share) {
