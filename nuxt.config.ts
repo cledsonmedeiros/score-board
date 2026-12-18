@@ -12,6 +12,9 @@ export default defineNuxtConfig({
   // chaves `icon` e `fonts` abaixo).
   modules: ['@nuxt/ui', '@pinia/nuxt', '@vite-pwa/nuxt'],
 
+  // Componentes do design system (app/components/ds) sem o prefixo "Ds".
+  components: [{ path: '~/components/ds', pathPrefix: false }, '~/components'],
+
   ui: {
     // Só tema claro: o placar vermelho/azul não foi desenhado para modo
     // escuro. Precisa ficar em `ui.colorMode` — sem isso o Nuxt UI registra
@@ -64,10 +67,19 @@ export default defineNuxtConfig({
     '/manage': { prerender: true },
   },
 
-  // O app nunca usa itálico — evita baixar/precachear a variante 'italic'
-  // de cada peso da Roboto (metade dos arquivos de fonte, sem uso nenhum).
+  // Design system: Inter no texto e Barlow Condensed no placar, títulos e
+  // números. O app nunca usa itálico — evita baixar/precachear essa variante
+  // (metade dos arquivos de fonte, sem uso nenhum). Pesos limitados ao que
+  // os tokens usam (ver app/assets/css/main.css).
   fonts: {
-    families: [{ name: 'Roboto', styles: ['normal'] }],
+    families: [
+      { name: 'Inter', styles: ['normal'], weights: [400, 500, 600, 700] },
+      {
+        name: 'Barlow Condensed',
+        styles: ['normal'],
+        weights: [600, 700, 800],
+      },
+    ],
   },
 
   pwa: {
@@ -85,7 +97,7 @@ export default defineNuxtConfig({
       start_url: '/',
       display: 'standalone',
       background_color: '#ffffff',
-      theme_color: '#EF4444',
+      theme_color: '#DC2626',
       orientation: 'any',
       categories: ['sports', 'utilities'],
       icons: [
@@ -208,7 +220,7 @@ export default defineNuxtConfig({
         // a orientação do dispositivo muda.
         {
           name: 'theme-color',
-          content: '#EF4444',
+          content: '#DC2626',
         },
         // Tag padrão para modo standalone; o Chrome marca a versão `apple-`
         // como obsoleta quando esta não está presente.

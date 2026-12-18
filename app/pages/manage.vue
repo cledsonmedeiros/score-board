@@ -4,7 +4,7 @@
     <header class="shrink-0 border-b bg-white shadow-xs">
       <div class="flex flex-col gap-3 p-3 md:p-4">
         <div class="flex items-center justify-between">
-          <h1 class="text-lg font-bold text-gray-800 md:text-xl">
+          <h1 class="font-headline text-xl text-zinc-950 md:text-2xl">
             Gerenciamento de Equipes
           </h1>
           <div class="flex items-center gap-2">

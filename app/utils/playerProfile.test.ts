@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   SKILL_DEFAULT,
+  deficiencyCount,
+  emptyDeficiencies,
   migrateLegacySkill,
+  normalizeDeficiencies,
   normalizePositions,
   normalizeSkill,
 } from './playerProfile'
@@ -44,5 +47,31 @@ describe('normalizePositions', () => {
       receiver: false,
       attacker: false,
     })
+  })
+})
+
+describe('deficiências', () => {
+  it('normaliza: só booleanos explícitos contam', () => {
+    expect(
+      normalizeDeficiencies({
+        noServe: true,
+        receiveTarget: 'sim',
+        extra: true,
+      }),
+    ).toEqual({ noServe: true, receiveTarget: false, lowMobility: false })
+    expect(normalizeDeficiencies(undefined)).toEqual(emptyDeficiencies())
+  })
+
+  it('conta as deficiências marcadas', () => {
+    expect(
+      deficiencyCount({
+        deficiencies: {
+          noServe: true,
+          receiveTarget: false,
+          lowMobility: true,
+        },
+      }),
+    ).toBe(2)
+    expect(deficiencyCount({})).toBe(0)
   })
 })

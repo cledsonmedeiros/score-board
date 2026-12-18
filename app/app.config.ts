@@ -1,10 +1,18 @@
+/**
+ * Tema do Nuxt UI (design system "esportivo vibrante").
+ * Os tons e as regras de uso estão documentados na rota /design (só em dev).
+ */
 export default defineAppConfig({
   ui: {
     colors: {
-      primary: 'blue',
-      // Usada para o gênero feminino (rosa), como no visual original.
+      primary: 'indigo',
+      // Gênero feminino (rosa), como no visual original.
       secondary: 'pink',
-      neutral: 'slate',
+      success: 'emerald',
+      info: 'sky',
+      warning: 'amber',
+      error: 'rose',
+      neutral: 'zinc',
     },
   },
 })

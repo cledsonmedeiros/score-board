@@ -3,12 +3,12 @@
     <UTabs v-model="mode" :items="MODE_ITEMS" :content="false" class="mb-4" />
 
     <div v-if="mode === 'export'" class="space-y-4">
-      <p class="text-sm text-gray-600">
+      <p class="text-sm text-zinc-600">
         Compartilhe jogadores e restrições via QR Code ou copiando o Base64.
       </p>
 
-      <div class="rounded-lg border border-gray-200 bg-gray-50 p-3">
-        <label class="mb-2 block text-xs font-semibold text-gray-700">
+      <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+        <label class="mb-2 block text-xs font-semibold text-zinc-700">
           Base64 dos dados (jogadores + regras)
         </label>
         <UTextarea
@@ -27,8 +27,8 @@
         />
       </div>
 
-      <div class="rounded-lg border border-gray-200 p-3">
-        <label class="mb-2 block text-xs font-semibold text-gray-700">
+      <div class="rounded-lg border border-zinc-200 p-3">
+        <label class="mb-2 block text-xs font-semibold text-zinc-700">
           QR Code
         </label>
         <div class="flex justify-center rounded-lg bg-white p-3">
@@ -38,7 +38,7 @@
             alt="QR Code dos dados de jogadores e regras"
             class="h-52 w-52"
           />
-          <div v-else class="py-8 text-sm text-gray-500">
+          <div v-else class="py-8 text-sm text-zinc-500">
             Erro ao gerar QR Code
           </div>
         </div>
@@ -46,13 +46,13 @@
     </div>
 
     <div v-else class="space-y-4">
-      <p class="text-sm text-gray-600">
+      <p class="text-sm text-zinc-600">
         Base64 e QR Code trazem jogadores e regras de outro aparelho. A lista de
         presença habilita quem vai jogar no dia.
       </p>
 
-      <div class="rounded-lg border border-gray-200 bg-gray-50 p-3">
-        <label class="mb-2 block text-xs font-semibold text-gray-700">
+      <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+        <label class="mb-2 block text-xs font-semibold text-zinc-700">
           Colar Base64
         </label>
         <UTextarea
@@ -76,8 +76,8 @@
         @feedback="(type, message) => setFeedback(type, message)"
       />
 
-      <div class="rounded-lg border border-gray-200 p-3">
-        <label class="mb-2 block text-xs font-semibold text-gray-700">
+      <div class="rounded-lg border border-zinc-200 p-3">
+        <label class="mb-2 block text-xs font-semibold text-zinc-700">
           Importar via câmera
         </label>
 
@@ -96,7 +96,7 @@
 
         <div
           v-if="cameraActive"
-          class="mt-3 overflow-hidden rounded-lg border border-gray-200
+          class="mt-3 overflow-hidden rounded-lg border border-zinc-200
             bg-black"
         >
           <div ref="cameraWrapperRef" class="relative">
@@ -136,19 +136,19 @@
         </div>
       </div>
 
-      <div class="rounded-lg border border-gray-200 p-3">
-        <label class="mb-2 block text-xs font-semibold text-gray-700">
+      <div class="rounded-lg border border-zinc-200 p-3">
+        <label class="mb-2 block text-xs font-semibold text-zinc-700">
           Importar via QR Code (imagem)
         </label>
         <input
           type="file"
           accept="image/*"
           @change="handleQrImageSelected"
-          class="block w-full text-sm text-gray-700 file:mr-3 file:rounded-lg
-            file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-semibold
-            file:text-blue-700 hover:file:bg-blue-100"
+          class="block w-full text-sm text-zinc-700 file:mr-3 file:rounded-lg
+            file:border-0 file:bg-indigo-50 file:px-3 file:py-2
+            file:font-semibold file:text-blue-700 hover:file:bg-blue-100"
         />
-        <p class="mt-2 text-xs text-gray-500">
+        <p class="mt-2 text-xs text-zinc-500">
           Selecione uma imagem contendo o QR Code para importar.
         </p>
       </div>

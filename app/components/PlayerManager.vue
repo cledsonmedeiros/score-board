@@ -19,7 +19,7 @@
           <UFormField label="Nível" class="shrink-0">
             <div
               class="flex h-[38px] items-center rounded-lg border
-                border-gray-300 bg-white px-3"
+                border-zinc-300 bg-white px-3"
             >
               <WeightSlider
                 :model-value="newPlayerWeight"
@@ -39,6 +39,12 @@
               @update="newPlayerPositions = $event"
             />
           </UFormField>
+          <UFormField label="Deficiências" class="shrink-0">
+            <DeficiencyToggles
+              :model-value="newPlayerDeficiencies"
+              @update="newPlayerDeficiencies = $event"
+            />
+          </UFormField>
           <UButton
             type="submit"
             label="Adicionar"
@@ -50,7 +56,7 @@
       <!-- Lista de Jogadores -->
       <div class="flex flex-col overflow-hidden rounded-lg bg-white shadow-sm">
         <div class="flex items-center justify-between border-b p-4">
-          <h2 class="text-lg font-semibold text-gray-800">
+          <h2 class="font-headline text-lg text-zinc-950">
             {{ filteredPlayers.length }} Jogadores
           </h2>
           <UButton
@@ -64,7 +70,7 @@
 
         <div class="overflow-x-hidden">
           <div v-if="filteredPlayers.length === 0" class="p-8 text-center">
-            <p class="text-gray-500">
+            <p class="text-zinc-500">
               {{
                 showOnlyEnabled
                   ? 'Nenhum jogador habilitado'
@@ -80,8 +86,8 @@
               `flex flex-col gap-2 border-b p-4 transition-colors sm:flex-row
               sm:items-center sm:gap-3`,
               player.enabled
-                ? 'bg-white hover:bg-gray-50'
-                : 'bg-gray-100 opacity-60',
+                ? 'bg-white hover:bg-zinc-50'
+                : 'bg-zinc-100 opacity-60',
             ]"
           >
             <!-- Linha 1 no mobile (vira parte da linha única a partir de sm):
@@ -111,14 +117,14 @@
                   @keyup.enter="savePlayerEdit(player.id)"
                   @keyup.esc="cancelEdit"
                   type="text"
-                  class="w-full rounded border border-blue-300 px-2 py-1
+                  class="w-full rounded border border-indigo-300 px-2 py-1
                     focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
                 />
                 <div v-else class="flex items-center gap-2">
                   <span
                     :class="[
                       'truncate text-sm font-medium',
-                      player.enabled ? 'text-gray-800' : 'text-gray-500',
+                      player.enabled ? 'text-zinc-800' : 'text-zinc-500',
                     ]"
                     :title="player.name"
                     >{{ truncateText(player.name) }}</span
@@ -199,6 +205,16 @@
                 />
               </div>
 
+              <div class="shrink-0">
+                <DeficiencyToggles
+                  :model-value="player.deficiencies"
+                  @update="
+                    store.updatePlayer(player.id, { deficiencies: $event })
+                  "
+                  size="sm"
+                />
+              </div>
+
               <!-- Remover: cópia visível só a partir de sm (ver linha 1) -->
               <UButton
                 color="error"
@@ -219,7 +235,11 @@
 
 <script setup lang="ts">
 import type { Gender, Player } from '~/stores/scoreboard'
-import { SKILL_DEFAULT, emptyPositions } from '~/utils/playerProfile'
+import {
+  SKILL_DEFAULT,
+  emptyDeficiencies,
+  emptyPositions,
+} from '~/utils/playerProfile'
 
 const store = useScoreboardStore()
 const { askConfirm } = usePrompt()
@@ -231,6 +251,7 @@ const newPlayerName = ref('')
 const newPlayerWeight = ref(SKILL_DEFAULT)
 const newPlayerGender = ref<Gender>('M')
 const newPlayerPositions = ref(emptyPositions())
+const newPlayerDeficiencies = ref(emptyDeficiencies())
 
 // Filtro
 const showOnlyEnabled = ref(false)
@@ -258,11 +279,13 @@ const handleAddPlayer = () => {
       newPlayerWeight.value,
       newPlayerGender.value,
       newPlayerPositions.value,
+      newPlayerDeficiencies.value,
     )
     newPlayerName.value = ''
     newPlayerWeight.value = SKILL_DEFAULT
     newPlayerGender.value = 'M'
     newPlayerPositions.value = emptyPositions()
+    newPlayerDeficiencies.value = emptyDeficiencies()
   }
 }
 

@@ -9,7 +9,7 @@
       <section
         v-for="group in groups"
         :key="group.players[0]!.id"
-        class="rounded-lg border border-gray-200 bg-white"
+        class="rounded-lg border border-zinc-200 bg-white"
         :class="{ 'opacity-50': group.skip }"
       >
         <URadioGroup
@@ -18,7 +18,7 @@
           :items="group.players.map(toRadioItem)"
           class="p-3"
         />
-        <div class="border-t border-gray-100 px-3 py-2">
+        <div class="border-t border-zinc-100 px-3 py-2">
           <UCheckbox
             v-model="group.skip"
             label="São pessoas diferentes, não mesclar"

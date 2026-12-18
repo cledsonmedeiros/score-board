@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { TeamDrawer, type DrawStrategy } from './teamDrawer'
+import {
+  ALTERNATIVE_MAX_STRENGTH_SPREAD,
+  TeamDrawer,
+  isVeryBalancedAlternative,
+  suggestGuests,
+  type BalanceReport,
+  type DrawStrategy,
+} from './teamDrawer'
 import type { Gender, Player } from '~/stores/scoreboard'
 import type { PairRule, PairRuleType } from './pairRules'
-import { emptyPositions, type Position } from './playerProfile'
+import {
+  emptyDeficiencies,
+  emptyPositions,
+  type Deficiency,
+  type Position,
+} from './playerProfile'
 
 let nextId = 1
 const RUNS = 30
@@ -22,6 +34,7 @@ function makePlayer(
     weight,
     gender,
     positions: playerPositions,
+    deficiencies: emptyDeficiencies(),
     seed: false,
     enabled: true,
     createdAt: Date.now(),
@@ -50,7 +63,7 @@ function draw(
   return new TeamDrawer(players, numberOfTeams, rules).draw(strategy).teams
 }
 
-function drawWithBench(
+function drawWithLeftover(
   players: Player[],
   numberOfTeams: number,
   playersPerTeam: number,
@@ -77,6 +90,21 @@ const femaleCount = (members: Player[]) =>
   members.filter((member) => member.gender === 'F').length
 
 const seed = (player: Player): Player => ({ ...player, seed: true })
+
+const withDeficiency = (
+  player: Player,
+  ...deficiencies: Deficiency[]
+): Player => {
+  const flags = emptyDeficiencies()
+  deficiencies.forEach((deficiency) => (flags[deficiency] = true))
+  return { ...player, deficiencies: flags }
+}
+
+const deficientCount = (members: Player[]) =>
+  members.filter((member) => Object.values(member.deficiencies).some(Boolean))
+    .length
+
+const average = (members: Player[]) => totalWeight(members) / members.length
 
 /** Funções (LEV/REC/ATA) que a equipe consegue cobrir com pessoas diferentes (força bruta). */
 function coveredRoles(members: Player[]): number {
@@ -533,7 +561,7 @@ describe('TeamDrawer', () => {
     })
   })
 
-  describe('jogadores por equipe com banco ("de fora")', () => {
+  describe('jogadores por equipe com equipe incompleta (sobra)', () => {
     it('lança erro quando faltam jogadores para as equipes pedidas', () => {
       const players = Array.from({ length: 10 }, () => makePlayer(5))
       expect(() => new TeamDrawer(players, 3, [], 4)).toThrow(
@@ -549,99 +577,280 @@ describe('TeamDrawer', () => {
     })
 
     it.each<DrawStrategy>(['balanced', 'random'])(
-      '10 jogadores, 2 equipes de 4: deixa 2 de fora (%s)',
+      '10 jogadores, 2 equipes de 4: quem sobra forma a 3ª equipe, de 2 (%s)',
       (strategy) => {
         for (let run = 0; run < RUNS; run++) {
           const players = Array.from({ length: 10 }, (_, i) =>
             makePlayer(1 + (i % 10), i % 3 === 0 ? 'F' : 'M'),
           )
-          const { teams, bench } = drawWithBench(players, 2, 4, strategy)
+          const { teams } = drawWithLeftover(players, 2, 4, strategy)
 
-          expect(teams.map((team) => team.members.length)).toEqual([4, 4])
-          expect(bench).toHaveLength(2)
-          const ids = [...teams.flatMap((t) => t.members), ...bench].map(
-            (p) => p.id,
-          )
+          expect(teams.map((team) => team.members.length)).toEqual([4, 4, 2])
+          expect(teams[2]!.name).toBe('EQUIPE 3')
+          const ids = teams.flatMap((t) => t.members).map((p) => p.id)
           expect(new Set(ids).size).toBe(10)
         }
       },
     )
 
-    it('sem sobra, o banco fica vazio', () => {
+    it('sem sobra, não cria equipe incompleta', () => {
       const players = Array.from({ length: 8 }, () => makePlayer(5))
-      const { teams, bench } = drawWithBench(players, 2, 4)
+      const { teams } = drawWithLeftover(players, 2, 4)
       expect(teams.map((team) => team.members.length)).toEqual([4, 4])
-      expect(bench).toEqual([])
     })
 
-    it('3 cabeças de chave em 2 equipes: 1 por equipe e 1 de fora', () => {
+    it('a equipe incompleta não fica com quem "sobra" do equilíbrio (caso real)', () => {
+      // Elenco do print: com o banco fora da conta, a sobra ficava sempre
+      // com as 2 mulheres mais fracas e sem posição (média 4.9 contra 6.65).
+      const roster = [
+        seed(
+          makePlayer(8.5, 'M', ['setter', 'receiver', 'attacker'], 'Fagner'),
+        ),
+        seed(makePlayer(8, 'M', ['setter', 'receiver', 'attacker'], 'Kel')),
+        makePlayer(7, 'F', ['attacker'], 'Lu'),
+        makePlayer(6.5, 'F', [], 'Mercia'),
+        makePlayer(7.5, 'M', ['attacker'], 'Betinho'),
+        makePlayer(5, 'F', [], 'Karol'),
+        makePlayer(7.5, 'M', ['attacker'], 'Frank'),
+        makePlayer(4.5, 'M', [], 'Emanuel'),
+        makePlayer(8, 'M', ['setter', 'attacker'], 'Binho'),
+        makePlayer(4, 'F', [], 'Victoria'),
+      ]
+      const [fagner, kel, lu, , , karol] = roster
+      const rules = [rule(kel!, lu!, 'must'), rule(karol!, fagner!, 'must')]
+      const overall = average(roster)
+
+      for (let run = 0; run < RUNS; run++) {
+        const { teams } = drawWithLeftover(roster, 2, 4, 'balanced', rules)
+        const leftover = teams[2]!.members
+
+        expect(leftover).toHaveLength(2)
+        expect(femaleCount(leftover)).toBeLessThanOrEqual(1)
+        expect(Math.abs(average(leftover) - overall)).toBeLessThanOrEqual(1)
+      }
+    })
+
+    it('3 cabeças de chave em 2 equipes de 4 + sobra: 1 em cada equipe', () => {
       for (let run = 0; run < RUNS; run++) {
         const seeds = Array.from({ length: 3 }, () => seed(makePlayer(9)))
         const others = Array.from({ length: 7 }, () => makePlayer(5))
-        const { teams, bench } = drawWithBench([...seeds, ...others], 2, 4)
+        const { teams } = drawWithLeftover([...seeds, ...others], 2, 4)
 
         expect(
           teams.map((t) => t.members.filter((m) => m.seed).length),
-        ).toEqual([1, 1])
-        expect(bench.filter((p) => p.seed)).toHaveLength(1)
+        ).toEqual([1, 1, 1])
       }
     })
 
-    it('equilibra a força só entre as equipes que jogam', () => {
+    it('"deve jogar junto" vale também para a equipe incompleta', () => {
       for (let run = 0; run < RUNS; run++) {
-        const players = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((w) =>
-          makePlayer(w),
-        )
-        const { teams } = drawWithBench(players, 2, 4)
-        expect(weightSpread(teams)).toBeLessThanOrEqual(1.5)
+        const players = Array.from({ length: 10 }, (_, i) => makePlayer(1 + i))
+        const [a, b] = players
+        const { teams } = drawWithLeftover(players, 2, 4, 'balanced', [
+          rule(a!, b!, 'must'),
+        ])
+        expect(teamIndexOf(teams, a!)).toBe(teamIndexOf(teams, b!))
       }
     })
 
-    it('"deve jogar junto" pode ser separado pelo banco, mas quem joga fica junto', () => {
+    it('"não pode jogar junto" vale também para a equipe incompleta', () => {
       for (let run = 0; run < RUNS; run++) {
         const [a, b, c, d, e] = Array.from({ length: 5 }, () => makePlayer(5))
-        const rules = [rule(a!, b!, 'must'), rule(b!, c!, 'must')]
-        // Equipes de 2: o trio não cabe inteiro, então um deles fica de fora.
-        const { teams, bench } = drawWithBench(
+        // Equipes de 2 + 1 de 1: os três precisam ficar em equipes diferentes.
+        const rules = [rule(a!, b!), rule(a!, c!), rule(b!, c!)]
+        const { teams } = drawWithLeftover(
           [a!, b!, c!, d!, e!],
           2,
           2,
           'balanced',
           rules,
         )
-        const groupIds = new Set([a!.id, b!.id, c!.id])
+        const indexes = [a!, b!, c!].map((p) => teamIndexOf(teams, p))
+        expect(new Set(indexes).size).toBe(3)
+      }
+    })
+  })
 
-        expect(bench).toHaveLength(1)
-        expect(groupIds.has(bench[0]!.id)).toBe(true)
-        const teamsWithGroup = teams.filter((t) =>
-          t.members.some((m) => groupIds.has(m.id)),
-        )
-        expect(teamsWithGroup).toHaveLength(1)
+  describe('deficiências', () => {
+    it('espalha quem tem deficiência: no máximo 1 por equipe', () => {
+      for (let run = 0; run < RUNS; run++) {
+        const deficient = [
+          withDeficiency(makePlayer(5), 'noServe'),
+          withDeficiency(makePlayer(5), 'receiveTarget'),
+          withDeficiency(makePlayer(5), 'lowMobility'),
+        ]
+        const others = Array.from({ length: 9 }, () => makePlayer(5))
+        const teams = draw([...deficient, ...others], 3)
+        expect(teams.map((t) => deficientCount(t.members))).toEqual([1, 1, 1])
       }
     })
 
-    it('"não pode jogar junto" não impede os dois de ficarem de fora', () => {
-      const [a, b, c, d] = Array.from({ length: 4 }, () => makePlayer(5))
-      const extras = [makePlayer(5), makePlayer(5)]
-      const rules = [
-        rule(a!, b!),
-        rule(a!, c!),
-        rule(a!, d!),
-        rule(b!, c!),
-        rule(b!, d!),
-        rule(c!, d!),
-      ]
-      // 4 jogadores que não podem jogar entre si, 2 equipes de 2: a única
-      // saída é 2 deles irem para o banco juntos.
-      const { teams, bench } = drawWithBench(
-        [a!, b!, c!, d!, ...extras],
-        2,
-        2,
-        'balanced',
-        rules,
-      )
-      expect(teams.map((t) => t.members.length)).toEqual([2, 2])
-      expect(bench).toHaveLength(2)
+    it('prioriza deficiências sobre a cobertura de funções', () => {
+      for (let run = 0; run < RUNS; run++) {
+        // Os dois únicos levantadores têm deficiência: separar as deficiências
+        // também separa os levantadores, mas o teste garante a prioridade.
+        const a = withDeficiency(makePlayer(5, 'M', ['setter']), 'noServe')
+        const b = withDeficiency(makePlayer(5), 'noServe')
+        const others = Array.from({ length: 6 }, () => makePlayer(5))
+        const teams = draw([a, b, ...others], 2)
+        expect(teamIndexOf(teams, a)).not.toBe(teamIndexOf(teams, b))
+      }
     })
+
+    it('conta cada deficiência: quem tem duas pesa como dois', () => {
+      for (let run = 0; run < RUNS; run++) {
+        const double = withDeficiency(makePlayer(5), 'noServe', 'lowMobility')
+        const singles = [
+          withDeficiency(makePlayer(5), 'noServe'),
+          withDeficiency(makePlayer(5), 'receiveTarget'),
+        ]
+        const others = Array.from({ length: 5 }, () => makePlayer(5))
+        const teams = draw([double, ...singles, ...others], 2)
+        // 4 deficiências em 2 equipes: o "duplo" fica sem os outros dois.
+        const doubleTeam = teamIndexOf(teams, double)
+        singles.forEach((single) =>
+          expect(teamIndexOf(teams, single)).not.toBe(doubleTeam),
+        )
+      }
+    })
+  })
+
+  describe('relatório de equilíbrio e divisão alternativa', () => {
+    it('informa a diferença de força do sorteio', () => {
+      const players = Array.from({ length: 8 }, () => makePlayer(5))
+      const { balance } = new TeamDrawer(players, 2).draw('balanced')
+      expect(balance.strengthSpread).toBe(0)
+      expect(balance.seedSpread).toBe(0)
+    })
+
+    it('com teto de força, a escolha final não passa do teto quando possível', () => {
+      for (let run = 0; run < RUNS; run++) {
+        const players = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((w) =>
+          makePlayer(w),
+        )
+        const { balance } = new TeamDrawer(players, 2).draw('balanced', {
+          maxStrengthSpread: 0,
+        })
+        expect(balance.strengthSpread).toBeLessThanOrEqual(1)
+      }
+    })
+
+    const report = (overrides: Partial<BalanceReport> = {}): BalanceReport => ({
+      seedSpread: 0,
+      femaleSpread: 1,
+      deficiencySpread: 0,
+      maxUncoveredRoles: 0,
+      strengthSpread: 0.5,
+      ...overrides,
+    })
+
+    it('sugere a alternativa só quando ela fica muito equilibrada', () => {
+      expect(isVeryBalancedAlternative(report(), report())).toBe(true)
+      expect(
+        isVeryBalancedAlternative(
+          report({ strengthSpread: ALTERNATIVE_MAX_STRENGTH_SPREAD + 0.5 }),
+          report(),
+        ),
+      ).toBe(false)
+      expect(
+        isVeryBalancedAlternative(report({ femaleSpread: 2 }), report()),
+      ).toBe(false)
+      expect(
+        isVeryBalancedAlternative(
+          report({ maxUncoveredRoles: 1 }),
+          report({ maxUncoveredRoles: 0 }),
+        ),
+      ).toBe(false)
+    })
+  })
+})
+
+describe('suggestGuests', () => {
+  it('escolhe do perdedor quem deixa a partida mais equilibrada', () => {
+    for (let run = 0; run < RUNS; run++) {
+      const incoming = [makePlayer(3), makePlayer(3)]
+      const opponent = [
+        makePlayer(8),
+        makePlayer(8),
+        makePlayer(8),
+        makePlayer(8),
+      ]
+      const [nine, eight, two, one] = [9, 8, 2, 1].map((w) => makePlayer(w))
+      const guests = suggestGuests(
+        incoming,
+        opponent,
+        [nine!, eight!, two!, one!],
+        2,
+      )
+      expect(guests.map((g) => g.id).sort()).toEqual(
+        [nine!.id, eight!.id].sort(),
+      )
+    }
+  })
+
+  it('dentro da faixa de força, espalha as mulheres', () => {
+    const incoming = [makePlayer(5), makePlayer(5)]
+    const opponent = [
+      makePlayer(5, 'F'),
+      makePlayer(5),
+      makePlayer(5),
+      makePlayer(5),
+    ]
+    const woman = makePlayer(4.5, 'F')
+    const donors = [woman, makePlayer(5), makePlayer(5)]
+    const guests = suggestGuests(incoming, opponent, donors, 2)
+    expect(guests.map((g) => g.id)).toContain(woman.id)
+  })
+
+  it('prioriza a força sobre mulheres e cabeças de chave no confronto (caso real)', () => {
+    for (let run = 0; run < RUNS; run++) {
+      // Vencedor 25.5 (Fagner, Karol, Frank, Emanuel); entra Mercia + Betinho.
+      const winner = [
+        seed(makePlayer(8.5, 'M', ['setter', 'receiver', 'attacker'])),
+        makePlayer(5, 'F'),
+        makePlayer(7.5, 'M', ['attacker']),
+        withDeficiency(makePlayer(4.5), 'noServe'),
+      ]
+      const incoming = [
+        makePlayer(6.5, 'F'),
+        makePlayer(7.5, 'M', ['attacker']),
+      ]
+      const kel = seed(makePlayer(8, 'M', ['setter', 'receiver', 'attacker']))
+      const lu = makePlayer(7, 'F', ['attacker'])
+      const binho = makePlayer(8, 'M', ['setter', 'attacker'])
+      const victoria = withDeficiency(makePlayer(4, 'F'), 'receiveTarget')
+
+      const guests = suggestGuests(
+        incoming,
+        winner,
+        [kel, lu, binho, victoria],
+        2,
+        [rule(kel, lu, 'must')],
+      )
+      // Kel + Binho daria 30 x 25.5; Binho + Victoria dá 26 x 25.5 e não separa Kel e Lu.
+      expect(guests.map((g) => g.id).sort()).toEqual(
+        [binho.id, victoria.id].sort(),
+      )
+    }
+  })
+
+  it('não junta quem "não pode jogar junto" com a equipe que completa', () => {
+    for (let run = 0; run < RUNS; run++) {
+      const incoming = [makePlayer(5), makePlayer(5)]
+      const opponent = Array.from({ length: 4 }, () => makePlayer(5))
+      const [rival, ...others] = Array.from({ length: 4 }, () => makePlayer(5))
+      const guests = suggestGuests(incoming, opponent, [rival!, ...others], 2, [
+        rule(incoming[0]!, rival!),
+      ])
+      expect(guests.map((g) => g.id)).not.toContain(rival!.id)
+    }
+  })
+
+  it('não pede mais do que o perdedor tem', () => {
+    const donors = [makePlayer(5)]
+    expect(suggestGuests([makePlayer(5)], [makePlayer(5)], donors, 3)).toEqual(
+      donors,
+    )
+    expect(suggestGuests([makePlayer(5)], [makePlayer(5)], [], 2)).toEqual([])
   })
 })
