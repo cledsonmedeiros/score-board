@@ -6,8 +6,8 @@
         transition-colors"
       :class="
         selected || dragging
-          ? 'bg-indigo-600 text-white'
-          : 'bg-indigo-50 text-indigo-800'
+          ? 'bg-zinc-950 text-white'
+          : 'bg-indigo-50 text-indigo-900'
       "
       aria-live="polite"
     >
@@ -44,33 +44,36 @@
     </div>
 
     <div class="grid gap-3 md:grid-cols-2">
-      <div
+      <TeamCard
         v-for="(team, teamIndex) in teams"
         :key="team.name"
-        class="flex min-h-40 flex-col rounded-lg border-2 p-3 transition-all
-          duration-200"
-        :class="[
-          teamPalette(teamIndex).card,
-          isTarget(teamIndex) ? 'ring-2 ring-indigo-400 ring-offset-2' : '',
-        ]"
+        :name="team.name"
+        :tone="teamTone(teamIndex)"
+        :highlighted="isTarget(teamIndex)"
+        class="min-h-40"
         :data-testid="`team-card-${teamIndex}`"
       >
-        <div class="mb-2 flex items-center justify-between gap-2">
-          <h3 class="text-base font-bold" :class="teamPalette(teamIndex).title">
-            {{ team.name }}
-          </h3>
-          <Transition name="fade">
+        <template #actions>
+          <Transition name="fade" mode="out-in">
             <button
               v-if="selected && selected.teamIndex !== teamIndex"
               type="button"
-              class="rounded-full bg-indigo-600 px-2 py-1 text-xs font-semibold
-                text-white shadow-sm hover:bg-indigo-700"
+              class="rounded-full bg-white px-2 py-1 font-headline text-xs
+                text-zinc-950 shadow-sm hover:bg-volt-300"
               @click="moveSelectedTo(teamIndex)"
             >
               Mover para cá
             </button>
+            <AppTag
+              v-else-if="missingOf(team.members.length)"
+              kind="incomplete"
+              size="md"
+              title="Quando entrar, é completada por jogadores do time que perder"
+            >
+              Incompleta · +{{ missingOf(team.members.length) }} do perdedor
+            </AppTag>
           </Transition>
-        </div>
+        </template>
 
         <VueDraggable
           v-model="team.members"
@@ -81,8 +84,8 @@
           ghost-class="drag-ghost"
           chosen-class="drag-chosen"
           drag-class="drag-active"
-          class="mb-2 grid min-h-16 flex-1 grid-cols-2 content-start gap-2
-            rounded-md transition-colors"
+          class="grid min-h-16 flex-1 grid-cols-2 content-start gap-2 rounded-md
+            transition-colors"
           :class="
             dragging
               ? 'bg-white/60 outline-2 outline-indigo-300 outline-dashed'
@@ -95,6 +98,7 @@
             v-for="member in team.members"
             :key="member.id"
             type="button"
+            data-testid="team-member"
             class="cursor-grab touch-manipulation rounded-lg text-left
               transition-transform duration-150 select-none
               active:cursor-grabbing"
@@ -109,8 +113,10 @@
           </button>
         </VueDraggable>
 
-        <TeamSummaryLine class="mt-auto" :team="team" />
-      </div>
+        <template #footer>
+          <TeamSummaryLine :team="team" class="border-0 pt-0" />
+        </template>
+      </TeamCard>
     </div>
   </div>
 </template>
@@ -118,6 +124,8 @@
 <script setup lang="ts">
 import { VueDraggable } from 'vue-draggable-plus'
 import type { Player } from '~/stores/scoreboard'
+import { teamTone } from '~/utils/designTokens'
+import { missingPlayers } from '~/utils/matchQueue'
 
 /**
  * Ajuste das equipes já formadas: arrastar e soltar move um jogador para outra
@@ -129,6 +137,8 @@ const teams = computed(() => store.allTeams)
 
 const selected = ref<{ teamIndex: number; player: Player } | null>(null)
 const dragging = ref(false)
+
+const missingOf = (size: number) => missingPlayers(size, store.matchTeamSize)
 
 const isTarget = (teamIndex: number) =>
   !!selected.value && selected.value.teamIndex !== teamIndex

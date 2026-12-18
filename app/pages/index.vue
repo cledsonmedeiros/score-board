@@ -12,13 +12,9 @@
         title="Menu"
         :ui="{ leadingIcon: 'size-6 sm:size-7' }"
         class="absolute top-[max(0.5rem,env(safe-area-inset-top))] right-2 z-20
-          size-12 justify-center rounded-full text-white shadow-xl sm:right-4
-          sm:size-14"
-        :class="
-          isLandscape
-            ? 'bg-blue-700 hover:bg-blue-800 active:bg-blue-800'
-            : 'bg-red-700 hover:bg-red-800 active:bg-red-800'
-        "
+          size-12 justify-center rounded-full bg-zinc-950/85 text-white
+          shadow-xl backdrop-blur-md hover:bg-zinc-900 active:bg-zinc-900
+          sm:right-4 sm:size-14"
       />
     </UDropdownMenu>
 
@@ -53,6 +49,12 @@
       @close="showViewModal = false"
     />
 
+    <!-- Modal de Fim de Partida (rodízio + completar equipe incompleta) -->
+    <LazyFinishMatchModal
+      v-if="showFinishModal"
+      @close="showFinishModal = false"
+    />
+
     <!-- Modal de Seleção de Equipes -->
     <LazyTeamSelectorModal
       v-if="showSelectorModal"
@@ -70,12 +72,20 @@ const { isLandscape } = useOrientation()
 const showDrawModal = ref(false)
 const showViewModal = ref(false)
 const showSelectorModal = ref(false)
+const showFinishModal = ref(false)
 
 const { versionLabel, forceUpdate } = useAppUpdate()
 
 const menuItems = computed<DropdownMenuItem[][]>(() => {
   const teamActions: DropdownMenuItem[] = []
 
+  if (store.availableTeams.length >= 2) {
+    teamActions.push({
+      label: 'Finalizar partida',
+      icon: 'i-heroicons-flag',
+      onSelect: () => (showFinishModal.value = true),
+    })
+  }
   if (store.allTeams.length > 0) {
     teamActions.push({
       label: 'Ver equipes',
@@ -131,7 +141,7 @@ watch(
       if (metaThemeColor) {
         metaThemeColor.setAttribute(
           'content',
-          landscape ? '#3B82F6' : '#EF4444',
+          landscape ? '#2563EB' : '#DC2626',
         )
       }
     }

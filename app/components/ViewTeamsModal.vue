@@ -8,15 +8,15 @@
     <TeamsEditor v-if="teams.some((t) => t.members.length > 0)" class="mb-4" />
 
     <!-- Aviso se não houver equipes -->
-    <div v-else class="rounded-lg bg-yellow-50 p-8 text-center">
+    <div v-else class="rounded-lg bg-amber-50 p-8 text-center">
       <Icon
         name="heroicons:user-group"
-        class="mx-auto mb-3 h-12 w-12 text-yellow-600"
+        class="mx-auto mb-3 h-12 w-12 text-amber-600"
       />
-      <p class="mb-2 text-lg font-semibold text-yellow-800">
+      <p class="mb-2 text-lg font-semibold text-amber-800">
         Nenhuma equipe sorteada ainda
       </p>
-      <p class="text-sm text-yellow-700">
+      <p class="text-sm text-amber-700">
         Vá para a página de gerenciamento para sortear equipes.
       </p>
     </div>

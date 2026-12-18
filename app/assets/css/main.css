@@ -1,8 +1,58 @@
 @import 'tailwindcss';
 @import '@nuxt/ui';
 
+/*
+  Design system "esportivo vibrante" — tokens. Regras de uso e catálogo na
+  rota /design (só em dev).
+*/
 @theme {
-  --font-sans: 'Roboto', sans-serif;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  /* Placar, títulos e números: condensada e forte, legível de longe. */
+  --font-display: 'Barlow Condensed', 'Inter', ui-sans-serif, sans-serif;
+
+  /* Volt: acento de destaque (vencedor, cabeça de chave, chamadas). Sempre
+     com texto escuro (zinc-950); nunca como fundo de texto branco. */
+  --color-volt-50: #f9ffe5;
+  --color-volt-100: #f1ffc2;
+  --color-volt-200: #e3ff8a;
+  --color-volt-300: #d2fb4c;
+  --color-volt-400: #c2f01d;
+  --color-volt-500: #a6d60a;
+  --color-volt-600: #81ab03;
+  --color-volt-700: #618208;
+  --color-volt-800: #4d660d;
+  --color-volt-900: #415610;
+  --color-volt-950: #213002;
+
+  /* Textura de quadra usada nos painéis de placar e faixas de equipe. */
+  --stripes: repeating-linear-gradient(
+    -45deg,
+    rgb(255 255 255 / 0.06) 0 14px,
+    transparent 14px 28px
+  );
+}
+
+:root {
+  /* Tom 600 no lugar do 500: botões com texto branco passam no contraste AA. */
+  --ui-primary: var(--ui-color-primary-600);
+  --ui-radius: 0.5rem;
+}
+
+/* Números de placar e contadores: largura fixa para não "pular" ao mudar. */
+@utility font-score {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 0.85;
+  letter-spacing: -0.02em;
+}
+
+/* Títulos de equipe e seções: caixa alta condensada. */
+@utility font-headline {
+  font-family: var(--font-display);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 /*
@@ -15,7 +65,7 @@
   ::before,
   ::backdrop,
   ::file-selector-button {
-    border-color: var(--color-gray-200, currentcolor);
+    border-color: var(--color-zinc-200, currentcolor);
   }
 }
 

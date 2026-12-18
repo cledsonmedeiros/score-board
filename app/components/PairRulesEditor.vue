@@ -1,10 +1,10 @@
 <template>
-  <div class="rounded-lg border border-gray-200 p-4">
+  <div class="rounded-lg border border-zinc-200 p-4">
     <div class="mb-3">
-      <h3 class="text-sm font-semibold text-gray-800">
+      <h3 class="text-sm font-semibold text-zinc-800">
         Restrições de Jogadores
       </h3>
-      <p class="text-xs text-gray-600">
+      <p class="text-xs text-zinc-600">
         Defina pares que não podem ou que devem cair na mesma equipe.
       </p>
     </div>
@@ -41,7 +41,7 @@
 
     <p
       v-if="rules.length === 0"
-      class="rounded-lg bg-gray-50 p-3 text-xs text-gray-600"
+      class="rounded-lg bg-zinc-50 p-3 text-xs text-zinc-600"
     >
       Nenhuma restrição cadastrada.
     </p>
@@ -51,9 +51,9 @@
         v-for="rule in rules"
         :key="rule.id"
         class="flex items-center justify-between gap-2 rounded-lg border
-          border-gray-200 bg-white p-2"
+          border-zinc-200 bg-white p-2"
       >
-        <p class="text-sm text-gray-700">
+        <p class="text-sm text-zinc-700">
           {{ rule.playerAName }}
           <span
             class="font-semibold"

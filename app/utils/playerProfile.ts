@@ -60,3 +60,45 @@ export function normalizePositions(value: unknown): PlayerPositions {
   })
   return positions
 }
+
+/**
+ * Deficiências: o que prejudica a equipe além do que a nota já mostra. O
+ * sorteio espalha quem tem deficiência entre as equipes.
+ */
+export const DEFICIENCIES = ['noServe', 'receiveTarget', 'lowMobility'] as const
+export type Deficiency = (typeof DEFICIENCIES)[number]
+
+export type PlayerDeficiencies = Record<Deficiency, boolean>
+
+export const DEFICIENCY_LABELS: Record<
+  Deficiency,
+  { short: string; full: string }
+> = {
+  noServe: { short: 'SAQ', full: 'Não saca' },
+  receiveTarget: { short: 'ALVO', full: 'Vira alvo na recepção' },
+  lowMobility: { short: 'MOB', full: 'Pouca mobilidade' },
+}
+
+export function emptyDeficiencies(): PlayerDeficiencies {
+  return { noServe: false, receiveTarget: false, lowMobility: false }
+}
+
+/** Aceita apenas booleanos explícitos; dados antigos (sem o campo) ficam sem deficiências. */
+export function normalizeDeficiencies(value: unknown): PlayerDeficiencies {
+  const deficiencies = emptyDeficiencies()
+  if (!value || typeof value !== 'object') return deficiencies
+
+  const raw = value as Record<string, unknown>
+  DEFICIENCIES.forEach((deficiency) => {
+    deficiencies[deficiency] = raw[deficiency] === true
+  })
+  return deficiencies
+}
+
+/** Quantas deficiências o jogador tem marcadas. */
+export function deficiencyCount(player: {
+  deficiencies?: Partial<PlayerDeficiencies>
+}): number {
+  return DEFICIENCIES.filter((deficiency) => player.deficiencies?.[deficiency])
+    .length
+}

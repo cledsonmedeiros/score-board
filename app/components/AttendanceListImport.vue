@@ -1,11 +1,11 @@
 <template>
-  <div class="rounded-lg border border-gray-200 bg-gray-50 p-3">
-    <label class="mb-2 block text-xs font-semibold text-gray-700">
+  <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+    <label class="mb-2 block text-xs font-semibold text-zinc-700">
       Lista de presença (WhatsApp ou um nome por linha)
     </label>
 
     <template v-if="!preview">
-      <p class="mb-2 text-xs text-gray-500">
+      <p class="mb-2 text-xs text-zinc-500">
         Cole a lista do grupo: as linhas numeradas viram jogadores e o título é
         ignorado. Quem está na lista fica habilitado, quem não está fica
         desabilitado, e quem não existe é criado com nível padrão.
@@ -32,22 +32,22 @@
     </template>
 
     <template v-else>
-      <p class="mb-2 text-xs text-gray-500">
+      <p class="mb-2 text-xs text-zinc-500">
         {{ preview.entries.length }} na lista · {{ newCount }} novo{{
           newCount === 1 ? '' : 's'
         }}. Ajuste o gênero dos novos antes de confirmar.
       </p>
 
       <ul
-        class="max-h-72 divide-y divide-gray-200 overflow-y-auto rounded-lg
-          border border-gray-200 bg-white"
+        class="max-h-72 divide-y divide-zinc-200 overflow-y-auto rounded-lg
+          border border-zinc-200 bg-white"
       >
         <li
           v-for="(entry, index) in preview.entries"
           :key="entry.name"
           class="flex items-center gap-2 px-3 py-2"
         >
-          <span class="min-w-0 flex-1 truncate text-sm text-gray-800">
+          <span class="min-w-0 flex-1 truncate text-sm text-zinc-800">
             {{ entry.name }}
           </span>
           <template v-if="entry.existingId">

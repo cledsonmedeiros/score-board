@@ -4,14 +4,34 @@ import {
   findContradictoryRule,
   type PairRule,
 } from './pairRules'
-import { POSITIONS, type Position } from './playerProfile'
+import { POSITIONS, deficiencyCount, type Position } from './playerProfile'
 
 export type DrawStrategy = 'balanced' | 'random'
 
-/** Resultado do sorteio: as equipes que jogam e quem ficou de fora (pode ser vazio). */
+/** Resumo do equilíbrio de um sorteio (diferença entre a equipe mais e a menos favorecida). */
+export interface BalanceReport {
+  seedSpread: number
+  femaleSpread: number
+  deficiencySpread: number
+  /** Funções sem pessoa dedicada na equipe mais descoberta. */
+  maxUncoveredRoles: number
+  /** Diferença de força efetiva (soma dos níveis, com as compensações). */
+  strengthSpread: number
+}
+
 export interface DrawResult {
+  /** Equipes sorteadas; com sobra, a equipe incompleta é a última. */
   teams: Team[]
-  bench: Player[]
+  balance: BalanceReport
+}
+
+export interface DrawOptions {
+  /**
+   * Diferença de força que ainda conta como empate na escolha final. Padrão:
+   * a melhor encontrada + SKILL_SPREAD_TOLERANCE. Nunca fica abaixo da
+   * melhor encontrada.
+   */
+  maxStrengthSpread?: number
 }
 
 /**
@@ -24,6 +44,7 @@ interface PlayerUnit {
   weight: number
   femaleCount: number
   seedCount: number
+  deficiencyCount: number
   positionCounts: Record<Position, number>
   /** roleMaskCounts[máscara de posições] = jogadores do bloco com exatamente essas posições. */
   roleMaskCounts: number[]
@@ -42,13 +63,39 @@ interface TeamStats {
   weights: number[]
   females: number[]
   seeds: number[]
+  deficiencies: number[]
   /** positions[índice da posição em POSITIONS][equipe] */
   positions: number[][]
   /** roleMasks[máscara de posições][equipe] */
   roleMasks: number[][]
 }
 
-type CostFunction = (stats: TeamStats) => Cost
+/**
+ * Agregados "como a equipe vai jogar": a equipe incompleta é contada como se
+ * as vagas que faltam fossem ocupadas por jogadores médios do grupo (é quem a
+ * completa na hora de entrar). As demais equipes ficam como estão.
+ */
+interface ProjectedStats {
+  sizes: number[]
+  weights: number[]
+  females: number[]
+  seeds: number[]
+  deficiencies: number[]
+  positions: number[][]
+  /** Funções sem pessoa dedicada, por equipe. */
+  uncovered: number[]
+}
+
+type CostFunction = (stats: ProjectedStats) => Cost
+
+/** Médias por jogador do grupo inteiro, usadas para projetar as vagas que faltam. */
+interface PlayerAverages {
+  weight: number
+  female: number
+  seed: number
+  deficiency: number
+  positions: number[]
+}
 
 /** Máscaras de bits das posições: bit `i` = POSITIONS[i]. */
 const ROLE_MASK_COUNT = 1 << POSITIONS.length
@@ -81,43 +128,46 @@ const BALANCED_RESTARTS = 30
  * Diferença de força total, acima da melhor encontrada, que ainda conta como
  * "equilibrado". Dá variedade ao sorteio (ver `draw`).
  */
-const SKILL_SPREAD_TOLERANCE = 1.5
+export const SKILL_SPREAD_TOLERANCE = 1.5
 
 /** Posição do critério de força no vetor de custo de `balancedCost`. */
-const STRENGTH_COST_INDEX = 3
+const STRENGTH_COST_INDEX = 4
 /** Limite de passadas completas da busca local por tentativa (proteção contra laços longos). */
 const MAX_IMPROVEMENT_ROUNDS = 500
 
 /**
- * Monta uma quantidade fixa de equipes a partir dos jogadores habilitados.
+ * Monta equipes a partir dos jogadores habilitados.
+ *
+ * Sem `playersPerTeam`, todos jogam em `numberOfTeams` equipes cujos tamanhos
+ * diferem em no máximo 1 jogador. Com `playersPerTeam`, são `numberOfTeams`
+ * equipes completas desse tamanho e, se sobrar alguém, uma equipe incompleta
+ * a mais com quem sobrou (ela é completada pelo time que perder quando chegar
+ * a vez dela de jogar).
  *
  * Regras rígidas (nunca violadas; se impossível, lança erro):
- * - os tamanhos das equipes diferem em no máximo 1 jogador;
+ * - os tamanhos acima;
  * - "não pode jogar junto": os dois nunca ficam na mesma equipe;
  * - "deve jogar junto": o grupo (inclusive por transitividade) fica inteiro
- *   em uma única equipe.
- *
- * Com `playersPerTeam` informado e `numberOfTeams × playersPerTeam` menor
- * que o total de jogadores, cada equipe tem exatamente `playersPerTeam`
- * jogadores e quem sobra fica "de fora" (banco). O banco entra na busca como
- * um grupo a mais, mas os critérios de equilíbrio só olham as equipes que
- * jogam; assim, quem fica de fora é quem deixa as equipes mais equilibradas
- * (ex.: 3 cabeças de chave em 2 equipes → 1 cabeça fica de fora). As regras de
- * pares só valem entre quem joga: um integrante de "deve jogar junto" pode
- * ficar de fora sozinho, e quem "não pode jogar junto" pode dividir o banco.
+ *   em uma única equipe (inclusive na incompleta).
  *
  * Critérios de equilíbrio (otimizados, em ordem de prioridade):
  * 1. cabeças de chave — espalhados entre as equipes;
- * 2. mulheres — espalhadas entre as equipes (diferença máxima de 1);
- * 3. cobertura de funções — levantador, recepção e ataque feitos por
+ * 2. mulheres — espalhadas entre as equipes;
+ * 3. deficiências — espalhadas entre as equipes;
+ * 4. cobertura de funções — levantador, recepção e ataque feitos por
  *    pessoas diferentes (um jogador completo cobre uma função por vez);
- * 4. habilidade — soma dos pesos (força total; a equipe menor tende a
+ * 5. habilidade — soma dos pesos (força total; a equipe menor tende a
  *    receber jogadores mais fortes para compensar, assim como a equipe que
  *    ficar com função descoberta — ver UNCOVERED_ROLE_COMPENSATION_RATIO).
  *    Diferenças até SKILL_SPREAD_TOLERANCE acima da melhor contam como
  *    empate, para o sorteio não repetir sempre as mesmas equipes;
- * 5. quantidade de cada posição por equipe;
- * 6. gênero — quantidade de homens e mulheres.
+ * 6. quantidade de cada posição por equipe;
+ * 7. gênero — quantidade de homens e mulheres.
+ *
+ * A equipe incompleta entra em todos os critérios como se as vagas que faltam
+ * fossem ocupadas por jogadores médios do grupo (ver ProjectedStats). Assim
+ * ela recebe uma amostra parecida com o grupo, e não quem "sobra" do
+ * equilíbrio das outras.
  *
  * No modo `random`, a habilidade é ignorada: a distribuição parte de uma
  * ordem aleatória e os demais critérios são equilibrados.
@@ -126,25 +176,16 @@ const MAX_IMPROVEMENT_ROUNDS = 500
  * busca a menor diferença possível, mas não prova que o resultado é o ótimo.
  */
 export class TeamDrawer {
-  private readonly numberOfTeams: number
-  private readonly minTeamSize: number
-  private readonly maxTeamSize: number
-  /** Quantos jogadores ficam de fora (0 = todos jogam). */
-  private readonly benchSize: number
-  /** Índice do grupo "de fora" em `teamOf`, ou -1 quando não há banco. */
-  private readonly benchSlot: number
-  /** Equipes + banco (quando houver). */
   private readonly slotCount: number
+  private readonly minSizes: number[]
+  private readonly maxSizes: number[]
+  /** Vagas que faltam em cada equipe (só a incompleta tem valor > 0). */
+  private readonly missing: number[]
+  private readonly averages: PlayerAverages
   private readonly units: PlayerUnit[]
   /** conflicts[a][b] = true quando algum jogador do bloco `a` não pode jogar com algum do bloco `b`. */
   private readonly conflicts: boolean[][]
   private readonly hasCannotRules: boolean
-  /**
-   * Com banco, os blocos são jogadores individuais e "deve jogar junto" vira
-   * restrição: mustPartners[u] = blocos que, se jogarem, ficam na equipe de `u`.
-   * Sem banco, os grupos já são blocos indivisíveis e a lista fica vazia.
-   */
-  private readonly mustPartners: number[][]
   /** Força extra que uma equipe recebe por função descoberta (metade de um jogador médio). */
   private readonly uncoveredRoleCompensation: number
 
@@ -193,35 +234,34 @@ export class TeamDrawer {
       )
     }
 
-    const playingCount =
-      playersPerTeam === undefined
-        ? players.length
-        : playersPerTeam * numberOfTeams
-    const hasBench = playingCount < players.length
+    if (playersPerTeam === undefined) {
+      const min = Math.floor(players.length / numberOfTeams)
+      const max = Math.ceil(players.length / numberOfTeams)
+      this.slotCount = numberOfTeams
+      this.minSizes = Array.from({ length: numberOfTeams }, () => min)
+      this.maxSizes = Array.from({ length: numberOfTeams }, () => max)
+      this.missing = Array.from({ length: numberOfTeams }, () => 0)
+    } else {
+      const leftover = players.length - playersPerTeam * numberOfTeams
+      const sizes = Array.from({ length: numberOfTeams }, () => playersPerTeam)
+      if (leftover > 0) sizes.push(leftover)
+      this.slotCount = sizes.length
+      this.minSizes = sizes
+      this.maxSizes = sizes
+      this.missing = sizes.map((size) => playersPerTeam - size)
+    }
 
-    this.numberOfTeams = numberOfTeams
-    this.minTeamSize = Math.floor(playingCount / numberOfTeams)
-    this.maxTeamSize = Math.ceil(playingCount / numberOfTeams)
-    this.benchSize = players.length - playingCount
-    this.benchSlot = hasBench ? numberOfTeams : -1
-    this.slotCount = numberOfTeams + (hasBench ? 1 : 0)
-    // Com banco, os grupos de "deve jogar junto" podem ser separados (parte
-    // joga, parte fica de fora), então cada jogador vira um bloco próprio.
-    this.units = TeamDrawer.buildUnits(players, hasBench ? [] : activeRules)
-    this.mustPartners = hasBench
-      ? TeamDrawer.buildMustPartners(this.units, activeRules)
-      : this.units.map(() => [])
+    this.units = TeamDrawer.buildUnits(players, activeRules)
     this.conflicts = TeamDrawer.buildConflictMatrix(this.units, activeRules)
     this.hasCannotRules = activeRules.some((rule) => rule.type === 'cannot')
-    const averageSkill =
-      players.reduce((sum, player) => sum + player.weight, 0) / players.length
+    this.averages = averagesOf(players)
     this.uncoveredRoleCompensation =
-      averageSkill * UNCOVERED_ROLE_COMPENSATION_RATIO
+      this.averages.weight * UNCOVERED_ROLE_COMPENSATION_RATIO
     this.assertUnitsFitInTeams()
   }
 
   /** Sorteia as equipes usando a estratégia informada. Cada chamada gera um novo sorteio. */
-  draw(strategy: DrawStrategy): DrawResult {
+  draw(strategy: DrawStrategy, options: DrawOptions = {}): DrawResult {
     if (strategy === 'random') {
       return this.toResult(this.search(randomCost, 1).teamOf)
     }
@@ -238,7 +278,10 @@ export class TeamDrawer {
     // Fase 2: qualquer diferença até `melhor + tolerância` conta como empate.
     // Sem isso, poucas divisões atingem o ótimo exato e o sorteio repete
     // sempre as mesmas equipes; dentro do empate, posições e gênero decidem.
-    const allowance = bestStrengthSpread + SKILL_SPREAD_TOLERANCE
+    const allowance = Math.max(
+      bestStrengthSpread,
+      options.maxStrengthSpread ?? bestStrengthSpread + SKILL_SPREAD_TOLERANCE,
+    )
     const relaxedCost: CostFunction = (stats) =>
       balancedCost(stats, compensation, allowance)
 
@@ -258,12 +301,9 @@ export class TeamDrawer {
     seeds: number[][] = [],
   ): { teamOf: number[]; cost: Cost } {
     let best: { teamOf: number[]; cost: Cost }[] = []
-    // O equilíbrio só considera as equipes que jogam; o banco fica de fora da conta.
-    const evaluate: CostFunction =
-      this.benchSlot === -1 ? costOf : (stats) => costOf(withoutLastSlot(stats))
 
     const consider = (teamOf: number[]) => {
-      const cost = this.improve(teamOf, evaluate)
+      const cost = this.improve(teamOf, costOf)
       const comparison = best.length ? compareCost(cost, best[0]!.cost) : -1
       if (comparison < 0) best = [{ teamOf, cost }]
       else if (comparison === 0) best.push({ teamOf, cost })
@@ -304,6 +344,7 @@ export class TeamDrawer {
           weight: 0,
           femaleCount: 0,
           seedCount: 0,
+          deficiencyCount: 0,
           positionCounts: { setter: 0, receiver: 0, attacker: 0 },
           roleMaskCounts: Array.from({ length: ROLE_MASK_COUNT }, () => 0),
         }
@@ -315,6 +356,7 @@ export class TeamDrawer {
       unit.weight += player.weight
       if (player.gender === 'F') unit.femaleCount++
       if (player.seed) unit.seedCount++
+      unit.deficiencyCount += deficiencyCount(player)
       unit.roleMaskCounts[roleMaskOf(player)]!++
       POSITIONS.forEach((position) => {
         if (player.positions?.[position]) unit.positionCounts[position]++
@@ -322,20 +364,6 @@ export class TeamDrawer {
     })
 
     return [...unitsByGroup.values()]
-  }
-
-  /** Para cada bloco (jogador), os demais blocos do mesmo grupo de "deve jogar junto". */
-  private static buildMustPartners(units: PlayerUnit[], rules: PairRule[]) {
-    const groupOf = createMustGroupResolver(rules)
-    const unitsByGroup = new Map<string, number[]>()
-    const groupIds = units.map((unit, index) => {
-      const groupId = groupOf(unit.members[0]!.id)
-      unitsByGroup.set(groupId, [...(unitsByGroup.get(groupId) ?? []), index])
-      return groupId
-    })
-    return groupIds.map((groupId, index) =>
-      unitsByGroup.get(groupId)!.filter((other) => other !== index),
-    )
   }
 
   private static buildConflictMatrix(units: PlayerUnit[], rules: PairRule[]) {
@@ -357,12 +385,13 @@ export class TeamDrawer {
   }
 
   private assertUnitsFitInTeams() {
-    const oversized = this.units.find((unit) => unit.size > this.maxTeamSize)
+    const largestTeam = Math.max(...this.maxSizes)
+    const oversized = this.units.find((unit) => unit.size > largestTeam)
     if (!oversized) return
 
     const names = oversized.members.map((member) => member.name).join(', ')
     throw new Error(
-      `O grupo que deve jogar junto (${names}) tem ${oversized.size} jogadores, mais do que o limite de ${this.maxTeamSize} por equipe.`,
+      `O grupo que deve jogar junto (${names}) tem ${oversized.size} jogadores, mais do que o limite de ${largestTeam} por equipe.`,
     )
   }
 
@@ -381,17 +410,13 @@ export class TeamDrawer {
     )
     const teamOf = this.units.map(() => -1)
     const sizes = Array.from({ length: this.slotCount }, () => 0)
-    // Quantas equipes podem ter o tamanho máximo (quando os tamanhos não são
-    // todos iguais; com banco eles são sempre iguais).
-    const largeTeamsAllowed =
-      this.maxTeamSize > this.minTeamSize
-        ? this.units.reduce((sum, unit) => sum + unit.size, 0) -
-          this.numberOfTeams * this.minTeamSize
-        : this.numberOfTeams
+    // Quantas equipes podem passar do tamanho mínimo (só quando todos jogam e
+    // a divisão não é exata; com tamanho fixo, mínimo = máximo).
+    const totalPlayers = this.units.reduce((sum, unit) => sum + unit.size, 0)
+    const minTotal = this.minSizes.reduce((sum, size) => sum + size, 0)
+    const largeTeamsAllowed = totalPlayers - minTotal
     const largeTeamsCount = () =>
-      sizes.filter(
-        (size, slot) => slot !== this.benchSlot && size > this.minTeamSize,
-      ).length
+      sizes.filter((size, slot) => size > this.minSizes[slot]!).length
 
     const place = (position: number): boolean => {
       const unitIndex = order[position]
@@ -400,17 +425,16 @@ export class TeamDrawer {
 
       for (const team of shuffle(sizes.map((_, index) => index))) {
         const newSize = sizes[team]! + unit.size
-        if (newSize > this.maxSizeOf(team)) continue
+        const min = this.minSizes[team]!
+        if (newSize > this.maxSizes[team]!) continue
         if (
-          team !== this.benchSlot &&
-          newSize > this.minTeamSize &&
-          sizes[team]! <= this.minTeamSize &&
+          newSize > min &&
+          sizes[team]! <= min &&
           largeTeamsCount() >= largeTeamsAllowed
         ) {
           continue
         }
         if (this.hasConflictInTeam(unitIndex, team, teamOf, -1)) continue
-        if (this.breaksMustRule(unitIndex, team, teamOf, -1)) continue
 
         teamOf[unitIndex] = team
         sizes[team] = newSize
@@ -424,22 +448,14 @@ export class TeamDrawer {
     return place(0) ? teamOf : null
   }
 
-  private minSizeOf(slot: number) {
-    return slot === this.benchSlot ? this.benchSize : this.minTeamSize
-  }
-
-  private maxSizeOf(slot: number) {
-    return slot === this.benchSlot ? this.benchSize : this.maxTeamSize
-  }
-
-  /** Indica se o bloco teria conflito com alguém da equipe (ignorando o bloco `except`). No banco não há conflito. */
+  /** Indica se o bloco teria conflito com alguém da equipe (ignorando o bloco `except`). */
   private hasConflictInTeam(
     unitIndex: number,
     team: number,
     teamOf: number[],
     except: number,
   ) {
-    if (!this.hasCannotRules || team === this.benchSlot) return false
+    if (!this.hasCannotRules) return false
 
     const row = this.conflicts[unitIndex]!
     return teamOf.some(
@@ -449,30 +465,6 @@ export class TeamDrawer {
         other !== except &&
         row[other],
     )
-  }
-
-  /**
-   * Indica se colocar o bloco em `team` separaria um grupo de "deve jogar
-   * junto": algum parceiro que já joga (fora do banco) está em outra equipe.
-   * O bloco `except` é ignorado (ele está trocando de lugar com este).
-   */
-  private breaksMustRule(
-    unitIndex: number,
-    team: number,
-    teamOf: number[],
-    except: number,
-  ) {
-    if (team === this.benchSlot) return false
-
-    return this.mustPartners[unitIndex]!.some((partner) => {
-      if (partner === except) return false
-      const partnerTeam = teamOf[partner]!
-      return (
-        partnerTeam !== -1 &&
-        partnerTeam !== this.benchSlot &&
-        partnerTeam !== team
-      )
-    })
   }
 
   // ---------------------------------------------------------------------------
@@ -487,14 +479,14 @@ export class TeamDrawer {
    */
   private improve(teamOf: number[], costOf: CostFunction): Cost {
     const stats = this.computeStats(teamOf)
-    let currentCost = costOf(stats)
+    let currentCost = costOf(this.project(stats))
 
     for (let round = 0; round < MAX_IMPROVEMENT_ROUNDS; round++) {
       let improved = false
 
       for (let u = 0; u < this.units.length; u++) {
         if (this.tryImproveUnit(u, teamOf, stats, costOf, currentCost)) {
-          currentCost = costOf(stats)
+          currentCost = costOf(this.project(stats))
           improved = true
         }
       }
@@ -524,7 +516,9 @@ export class TeamDrawer {
         if (!this.isValidMove(teamOf, stats.sizes, u, toTeam, v)) continue
 
         this.applyMove(teamOf, stats, u, toTeam, v)
-        if (compareCost(costOf(stats), currentCost) < 0) return true
+        if (compareCost(costOf(this.project(stats)), currentCost) < 0) {
+          return true
+        }
         this.applyMove(teamOf, stats, u, fromTeam, v) // desfaz
       }
     }
@@ -547,7 +541,7 @@ export class TeamDrawer {
     // Com a soma fixa, manter todas as equipes entre o mínimo e o máximo
     // preserva automaticamente a quantidade de equipes de cada tamanho.
     const withinBounds = (slot: number, size: number) =>
-      size >= this.minSizeOf(slot) && size <= this.maxSizeOf(slot)
+      size >= this.minSizes[slot]! && size <= this.maxSizes[slot]!
     if (
       !withinBounds(fromTeam, newFromSize) ||
       !withinBounds(toTeam, newToSize)
@@ -557,10 +551,6 @@ export class TeamDrawer {
 
     if (this.hasConflictInTeam(u, toTeam, teamOf, v)) return false
     if (v !== -1 && this.hasConflictInTeam(v, fromTeam, teamOf, u)) return false
-    // Parceiros de "deve jogar junto" nunca estão em equipes diferentes num
-    // estado válido, então `u` e `v` não podem ser parceiros que jogam.
-    if (this.breaksMustRule(u, toTeam, teamOf, v)) return false
-    if (v !== -1 && this.breaksMustRule(v, fromTeam, teamOf, u)) return false
     return true
   }
 
@@ -584,134 +574,329 @@ export class TeamDrawer {
     toTeam: number,
   ) {
     const fromTeam = teamOf[unitIndex]!
-    this.addUnitToStats(stats, unitIndex, fromTeam, -1)
-    this.addUnitToStats(stats, unitIndex, toTeam, 1)
+    addUnitToStats(stats, this.units[unitIndex]!, fromTeam, -1)
+    addUnitToStats(stats, this.units[unitIndex]!, toTeam, 1)
     teamOf[unitIndex] = toTeam
   }
 
-  private addUnitToStats(
-    stats: TeamStats,
-    unitIndex: number,
-    team: number,
-    sign: 1 | -1,
-  ) {
-    const unit = this.units[unitIndex]!
-    stats.sizes[team]! += sign * unit.size
-    stats.weights[team]! += sign * unit.weight
-    stats.females[team]! += sign * unit.femaleCount
-    stats.seeds[team]! += sign * unit.seedCount
-    POSITIONS.forEach((position, p) => {
-      stats.positions[p]![team]! += sign * unit.positionCounts[position]
-    })
-    unit.roleMaskCounts.forEach((count, mask) => {
-      if (count) stats.roleMasks[mask]![team]! += sign * count
-    })
-  }
-
   private computeStats(teamOf: number[]): TeamStats {
-    const emptyRow = () => Array.from({ length: this.slotCount }, () => 0)
-    const stats: TeamStats = {
-      sizes: emptyRow(),
-      weights: emptyRow(),
-      females: emptyRow(),
-      seeds: emptyRow(),
-      positions: POSITIONS.map(emptyRow),
-      roleMasks: Array.from({ length: ROLE_MASK_COUNT }, emptyRow),
-    }
+    const stats = emptyStats(this.slotCount)
     teamOf.forEach((team, unitIndex) =>
-      this.addUnitToStats(stats, unitIndex, team, 1),
+      addUnitToStats(stats, this.units[unitIndex]!, team, 1),
     )
     return stats
   }
 
+  private project(stats: TeamStats): ProjectedStats {
+    return projectStats(stats, this.missing, this.averages)
+  }
+
   // ---------------------------------------------------------------------------
-  // Custos
+  // Resultado
   // ---------------------------------------------------------------------------
 
   private toResult(teamOf: number[]): DrawResult {
-    const teams: Team[] = Array.from(
-      { length: this.numberOfTeams },
-      (_, i) => ({
-        name: `EQUIPE ${i + 1}`,
-        score: 0,
-        members: [],
-      }),
-    )
-    const bench: Player[] = []
+    const teams: Team[] = Array.from({ length: this.slotCount }, (_, i) => ({
+      name: `EQUIPE ${i + 1}`,
+      score: 0,
+      members: [],
+    }))
 
     teamOf.forEach((team, unitIndex) => {
-      const members = this.units[unitIndex]!.members.map((player) => ({
-        ...player,
-        positions: { ...player.positions },
-      }))
-      if (team === this.benchSlot) bench.push(...members)
-      else teams[team]!.members.push(...members)
+      teams[team]!.members.push(
+        ...this.units[unitIndex]!.members.map(copyPlayer),
+      )
     })
-    return { teams, bench }
+
+    const projected = this.project(this.computeStats(teamOf))
+    return {
+      teams,
+      balance: balanceReport(projected, this.uncoveredRoleCompensation),
+    }
   }
 }
 
 /**
- * Cabeças de chave > Mulheres > Cobertura de funções > Habilidade >
- * Quantidade por posição > Gênero.
+ * Escolhe `count` jogadores de `donors` para completar `incoming` contra
+ * `opponent`, nesta ordem de prioridade:
+ * 1. regras de dupla — não juntar quem "não pode jogar junto" e não separar
+ *    quem "deve jogar junto" (emprestar um sem o parceiro que está entre os
+ *    doadores);
+ * 2. força — só valem as combinações até SKILL_SPREAD_TOLERANCE acima da
+ *    menor diferença possível (num confronto de 2 equipes, com poucas
+ *    combinações, os demais critérios não podem custar a partida);
+ * 3. os mesmos critérios do sorteio balanceado.
+ * Empates são decididos ao acaso.
+ */
+export function suggestGuests(
+  incoming: Player[],
+  opponent: Player[],
+  donors: Player[],
+  count: number,
+  pairRules: PairRule[] = [],
+): Player[] {
+  const take = Math.max(0, Math.min(count, donors.length))
+  if (take === 0) return []
+
+  const averages = averagesOf([...incoming, ...opponent, ...donors])
+  const compensation = averages.weight * UNCOVERED_ROLE_COMPENSATION_RATIO
+  const noMissing = [0, 0]
+  const ruleBreaks = pairRuleBreaker(incoming, donors, pairRules)
+
+  const candidates = combinations(donors, take).map((guests) => {
+    const stats = projectStats(
+      statsOfLineups([[...incoming, ...guests], opponent]),
+      noMissing,
+      averages,
+    )
+    return {
+      guests,
+      broken: ruleBreaks(guests),
+      strength: spread(effectiveStrength(stats, compensation)),
+      cost: balancedCost(stats, compensation, Number.POSITIVE_INFINITY),
+    }
+  })
+
+  const fewestBroken = Math.min(...candidates.map((c) => c.broken))
+  const lawful = candidates.filter((c) => c.broken === fewestBroken)
+  const bestStrength = Math.min(...lawful.map((c) => c.strength))
+  const close = lawful.filter(
+    (c) => c.strength <= bestStrength + SKILL_SPREAD_TOLERANCE,
+  )
+
+  let best: typeof close = []
+  close.forEach((candidate) => {
+    const comparison = best.length
+      ? compareCost(candidate.cost, best[0]!.cost)
+      : -1
+    if (comparison < 0) best = [candidate]
+    else if (comparison === 0) best.push(candidate)
+  })
+  return best[Math.floor(Math.random() * best.length)]!.guests
+}
+
+/**
+ * Conta quantas regras de dupla uma escolha de emprestados quebra: "não pode"
+ * entre um emprestado e alguém da equipe que ele completa (ou outro
+ * emprestado), e "deve" entre um emprestado e um parceiro que fica de fora.
+ */
+function pairRuleBreaker(
+  incoming: Player[],
+  donors: Player[],
+  pairRules: PairRule[],
+) {
+  const incomingIds = new Set(incoming.map((player) => player.id))
+  const donorIds = new Set(donors.map((player) => player.id))
+
+  return (guests: Player[]) => {
+    const guestIds = new Set(guests.map((player) => player.id))
+    const inLineup = (id: string) => incomingIds.has(id) || guestIds.has(id)
+
+    return pairRules.filter((rule) => {
+      const { playerAId: a, playerBId: b } = rule
+      if (!guestIds.has(a) && !guestIds.has(b)) return false
+      if (rule.type === 'cannot') return inLineup(a) && inLineup(b)
+      // "deve": o parceiro do emprestado é doador e não foi junto.
+      const partner = guestIds.has(a) ? b : a
+      return donorIds.has(partner) && !guestIds.has(partner)
+    }).length
+  }
+}
+
+/** Diferença de força máxima para sugerir a divisão alternativa (ver `isVeryBalancedAlternative`). */
+export const ALTERNATIVE_MAX_STRENGTH_SPREAD = 1
+
+/**
+ * Diz se uma divisão alternativa (ex.: 4/3/3, todos jogam) está equilibrada o
+ * bastante para ser sugerida: força quase igual, cabeças/mulheres/deficiências
+ * com diferença de no máximo 1 e nenhuma equipe com menos funções cobertas
+ * que a equipe mais descoberta do sorteio principal.
+ */
+export function isVeryBalancedAlternative(
+  alternative: BalanceReport,
+  main: BalanceReport,
+) {
+  return (
+    alternative.strengthSpread <= ALTERNATIVE_MAX_STRENGTH_SPREAD &&
+    alternative.seedSpread <= 1 &&
+    alternative.femaleSpread <= 1 &&
+    alternative.deficiencySpread <= 1 &&
+    alternative.maxUncoveredRoles <= main.maxUncoveredRoles
+  )
+}
+
+// -----------------------------------------------------------------------------
+// Agregados
+// -----------------------------------------------------------------------------
+
+function copyPlayer(player: Player): Player {
+  return {
+    ...player,
+    positions: { ...player.positions },
+    deficiencies: { ...player.deficiencies },
+  }
+}
+
+function emptyStats(slotCount: number): TeamStats {
+  const emptyRow = () => Array.from({ length: slotCount }, () => 0)
+  return {
+    sizes: emptyRow(),
+    weights: emptyRow(),
+    females: emptyRow(),
+    seeds: emptyRow(),
+    deficiencies: emptyRow(),
+    positions: POSITIONS.map(emptyRow),
+    roleMasks: Array.from({ length: ROLE_MASK_COUNT }, emptyRow),
+  }
+}
+
+function addUnitToStats(
+  stats: TeamStats,
+  unit: PlayerUnit,
+  team: number,
+  sign: 1 | -1,
+) {
+  stats.sizes[team]! += sign * unit.size
+  stats.weights[team]! += sign * unit.weight
+  stats.females[team]! += sign * unit.femaleCount
+  stats.seeds[team]! += sign * unit.seedCount
+  stats.deficiencies[team]! += sign * unit.deficiencyCount
+  POSITIONS.forEach((position, p) => {
+    stats.positions[p]![team]! += sign * unit.positionCounts[position]
+  })
+  unit.roleMaskCounts.forEach((count, mask) => {
+    if (count) stats.roleMasks[mask]![team]! += sign * count
+  })
+}
+
+/** Agregados de equipes já montadas (uma lista de jogadores por equipe). */
+function statsOfLineups(lineups: Player[][]): TeamStats {
+  const stats = emptyStats(lineups.length)
+  lineups.forEach((members, team) => {
+    members.forEach((player) => {
+      stats.sizes[team]!++
+      stats.weights[team]! += player.weight
+      if (player.gender === 'F') stats.females[team]!++
+      if (player.seed) stats.seeds[team]!++
+      stats.deficiencies[team]! += deficiencyCount(player)
+      stats.roleMasks[roleMaskOf(player)]![team]!++
+      POSITIONS.forEach((position, p) => {
+        if (player.positions?.[position]) stats.positions[p]![team]!++
+      })
+    })
+  })
+  return stats
+}
+
+function averagesOf(players: Player[]): PlayerAverages {
+  const count = players.length || 1
+  const share = (predicate: (player: Player) => boolean) =>
+    players.filter(predicate).length / count
+  return {
+    weight: players.reduce((sum, player) => sum + player.weight, 0) / count,
+    female: share((player) => player.gender === 'F'),
+    seed: share((player) => player.seed),
+    deficiency:
+      players.reduce((sum, player) => sum + deficiencyCount(player), 0) / count,
+    positions: POSITIONS.map((position) =>
+      share((player) => !!player.positions?.[position]),
+    ),
+  }
+}
+
+/**
+ * Soma às equipes incompletas `missing[equipe]` jogadores médios. Cada vaga
+ * que falta também pode cobrir uma função descoberta.
+ */
+function projectStats(
+  stats: TeamStats,
+  missing: number[],
+  averages: PlayerAverages,
+): ProjectedStats {
+  const add = (row: number[], perPlayer: number) =>
+    row.map((value, team) => value + missing[team]! * perPlayer)
+
+  return {
+    sizes: add(stats.sizes, 1),
+    weights: add(stats.weights, averages.weight),
+    females: add(stats.females, averages.female),
+    seeds: add(stats.seeds, averages.seed),
+    deficiencies: add(stats.deficiencies, averages.deficiency),
+    positions: stats.positions.map((row, p) =>
+      add(row, averages.positions[p]!),
+    ),
+    uncovered: stats.sizes.map((_, team) =>
+      Math.max(0, teamUncoveredRoles(stats, team) - missing[team]!),
+    ),
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Custos
+// -----------------------------------------------------------------------------
+
+/** Força de cada equipe, descontando as funções descobertas (ver UNCOVERED_ROLE_COMPENSATION_RATIO). */
+function effectiveStrength(stats: ProjectedStats, compensation: number) {
+  return stats.weights.map(
+    (weight, team) => weight - compensation * stats.uncovered[team]!,
+  )
+}
+
+/**
+ * Cabeças de chave > Mulheres > Deficiências > Cobertura de funções >
+ * Habilidade > Quantidade por posição > Gênero.
  *
  * Na habilidade, cada função descoberta "vale" `compensation` pontos a menos
  * de força: a busca então tende a dar jogadores mais fortes para essa equipe.
  */
 function balancedCost(
-  stats: TeamStats,
+  stats: ProjectedStats,
   compensation: number,
   allowedStrengthSpread: number,
 ): Cost {
-  const effectiveStrength = stats.weights.map(
-    (weight, team) => weight - compensation * teamUncoveredRoles(stats, team),
-  )
   // Só o que passa da diferença permitida conta (0 = critério estrito).
   const strengthExcess = Math.max(
     0,
-    spread(effectiveStrength) - allowedStrengthSpread,
+    spread(effectiveStrength(stats, compensation)) - allowedStrengthSpread,
   )
   return [
     spread(stats.seeds),
     spread(stats.females),
-    uncoveredRoles(stats),
+    spread(stats.deficiencies),
+    sum(stats.uncovered),
     roundCost(strengthExcess),
     positionSpread(stats),
     genderSpread(stats),
   ]
 }
 
-/** Remove o último grupo (o banco) de todos os agregados. */
-function withoutLastSlot(stats: TeamStats): TeamStats {
-  const trim = (row: number[]) => row.slice(0, -1)
-  return {
-    sizes: trim(stats.sizes),
-    weights: trim(stats.weights),
-    females: trim(stats.females),
-    seeds: trim(stats.seeds),
-    positions: stats.positions.map(trim),
-    roleMasks: stats.roleMasks.map(trim),
-  }
-}
-
-/** Evita que ruído de ponto flutuante seja tratado como melhoria. */
-function roundCost(value: number) {
-  return Math.round(value * 1000) / 1000
-}
-
 /** Igual ao balanceado, sem habilidade. */
-function randomCost(stats: TeamStats): Cost {
+function randomCost(stats: ProjectedStats): Cost {
   return [
     spread(stats.seeds),
     spread(stats.females),
-    uncoveredRoles(stats),
+    spread(stats.deficiencies),
+    sum(stats.uncovered),
     positionSpread(stats),
     genderSpread(stats),
   ]
 }
 
+function balanceReport(
+  stats: ProjectedStats,
+  compensation: number,
+): BalanceReport {
+  return {
+    seedSpread: spread(stats.seeds),
+    femaleSpread: spread(stats.females),
+    deficiencySpread: spread(stats.deficiencies),
+    maxUncoveredRoles: Math.max(...stats.uncovered),
+    strengthSpread: spread(effectiveStrength(stats, compensation)),
+  }
+}
+
 /**
- * Soma, em todas as equipes, das funções que ficam sem uma pessoa dedicada.
+ * Funções que ficam sem uma pessoa dedicada na equipe.
  *
  * É um emparelhamento máximo entre funções e jogadores (cada jogador assume
  * no máximo uma função). Pelo teorema de Hall, as funções descobertas são
@@ -719,14 +904,6 @@ function randomCost(stats: TeamStats): Cost {
  * os jogadores que sabem fazer alguma função de `S`. Com 3 posições são só 7
  * subconjuntos, então a conta é direta.
  */
-function uncoveredRoles(stats: TeamStats) {
-  let total = 0
-  for (let team = 0; team < stats.sizes.length; team++) {
-    total += teamUncoveredRoles(stats, team)
-  }
-  return total
-}
-
 function teamUncoveredRoles(stats: TeamStats, team: number) {
   let worstDeficit = 0
   for (let subset = 1; subset < ROLE_MASK_COUNT; subset++) {
@@ -739,17 +916,29 @@ function teamUncoveredRoles(stats: TeamStats, team: number) {
   return worstDeficit
 }
 
-function positionSpread(stats: TeamStats) {
-  return stats.positions.reduce((sum, row) => sum + spread(row), 0)
+function positionSpread(stats: ProjectedStats) {
+  return roundCost(
+    stats.positions.reduce((total, row) => total + spread(row), 0),
+  )
 }
 
-function genderSpread(stats: TeamStats) {
+function genderSpread(stats: ProjectedStats) {
   const males = stats.sizes.map((size, team) => size - stats.females[team]!)
-  return spread(stats.females) + spread(males)
+  return roundCost(spread(stats.females) + spread(males))
 }
 
+/** Diferença entre o maior e o menor valor, sem ruído de ponto flutuante. */
 function spread(values: number[]) {
-  return Math.max(...values) - Math.min(...values)
+  return roundCost(Math.max(...values) - Math.min(...values))
+}
+
+function sum(values: number[]) {
+  return values.reduce((total, value) => total + value, 0)
+}
+
+/** Evita que ruído de ponto flutuante seja tratado como melhoria. */
+function roundCost(value: number) {
+  return Math.round(value * 1000) / 1000
 }
 
 function compareCost(a: Cost, b: Cost) {
@@ -758,6 +947,18 @@ function compareCost(a: Cost, b: Cost) {
     if (difference !== 0) return difference
   }
   return 0
+}
+
+/** Todas as combinações de `size` itens de `items` (ordem preservada). */
+function combinations<T>(items: T[], size: number): T[][] {
+  if (size === 0) return [[]]
+  const result: T[][] = []
+  items.forEach((item, index) => {
+    combinations(items.slice(index + 1), size - 1).forEach((rest) =>
+      result.push([item, ...rest]),
+    )
+  })
+  return result
 }
 
 /** Fisher–Yates: embaralhamento uniforme (o `sort(() => Math.random() - 0.5)` anterior é enviesado). */

@@ -11,7 +11,7 @@
       @update:model-value="(value) => $emit('update', value as number)"
     />
     <span
-      class="w-9 shrink-0 text-right text-sm font-semibold text-gray-700
+      class="w-9 shrink-0 text-right text-sm font-semibold text-zinc-700
         tabular-nums"
     >
       {{ modelValue.toFixed(1) }}

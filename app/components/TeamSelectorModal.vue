@@ -6,76 +6,41 @@
     @close="emit('close')"
   >
     <!-- Aviso se não houver equipes -->
-    <div
+    <UAlert
       v-if="store.availableTeams.length === 0"
-      class="rounded-lg bg-yellow-50 p-4 text-center"
-    >
-      <p class="text-yellow-800">
-        Nenhuma equipe disponível. Sortear equipes primeiro.
-      </p>
-    </div>
+      color="warning"
+      variant="soft"
+      icon="i-heroicons-exclamation-triangle"
+      title="Nenhuma equipe disponível. Sorteie as equipes primeiro."
+    />
 
     <!-- Lista de Times -->
     <div v-else>
-      <p class="mb-3 text-sm text-gray-600">
+      <p class="mb-3 text-sm text-zinc-600">
         Toque em um time para selecionar. Toque novamente para alternar a cor.
       </p>
       <div>
         <div class="grid gap-2">
-          <button
+          <AppChoiceCard
             v-for="(team, index) in store.availableTeams"
             :key="index"
+            :selected="!!getTeamColor(team)"
+            :tone="COURT_TONES[getTeamColor(team) ?? 'blue']"
+            :selected-label="getTeamColor(team) === 'red' ? 'Vermelho' : 'Azul'"
             @click="handleTeamClick(team)"
-            class="group relative w-full touch-manipulation rounded-lg border-2
-              p-3 text-left transition-all active:scale-[0.98]"
-            :class="[
-              getTeamColor(team) === 'red'
-                ? 'border-red-500 bg-red-50 shadow-md'
-                : getTeamColor(team) === 'blue'
-                  ? 'border-blue-500 bg-blue-50 shadow-md'
-                  : `border-gray-200 bg-white hover:border-gray-300
-                    hover:bg-gray-50`,
-            ]"
           >
-            <!-- Indicador de cor -->
-            <div
-              v-if="getTeamColor(team)"
-              class="absolute top-2 right-2 flex items-center gap-1"
-            >
-              <span
-                class="text-xs font-semibold"
-                :class="
-                  getTeamColor(team) === 'red'
-                    ? 'text-red-700'
-                    : 'text-blue-700'
-                "
-              >
-                {{ getTeamColor(team) === 'red' ? 'Vermelho' : 'Azul' }}
-              </span>
-              <div
-                class="flex h-6 w-6 items-center justify-center rounded-full"
-                :class="
-                  getTeamColor(team) === 'red' ? 'bg-red-600' : 'bg-blue-600'
-                "
-              >
-                <Icon name="heroicons:check" class="h-4 w-4 text-white" />
-              </div>
-            </div>
-
             <!-- Nome e contagem -->
-            <div class="mb-2 flex items-baseline gap-2 pr-24">
+            <div class="mb-2 flex items-baseline gap-2 pr-20">
               <span
-                class="text-base font-semibold"
+                class="font-headline text-base"
                 :class="
-                  getTeamColor(team) === 'red'
-                    ? 'text-red-900'
-                    : getTeamColor(team) === 'blue'
-                      ? 'text-blue-900'
-                      : 'text-gray-900'
+                  getTeamColor(team)
+                    ? COURT_TONES[getTeamColor(team)!].text
+                    : 'text-zinc-900'
                 "
                 >{{ team.name }}</span
               >
-              <span class="text-xs text-gray-500">
+              <span class="text-xs text-zinc-500">
                 {{ team.members.length }}
                 {{ team.members.length === 1 ? 'jogador' : 'jogadores' }}
               </span>
@@ -87,10 +52,9 @@
                 v-for="member in team.members"
                 :key="member.id"
                 :player="member"
-                size="sm"
               />
             </div>
-          </button>
+          </AppChoiceCard>
         </div>
       </div>
     </div>
@@ -119,6 +83,7 @@
 
 <script setup lang="ts">
 import type { Team, TeamColor } from '~/stores/scoreboard'
+import { COURT_TONES } from '~/utils/designTokens'
 
 const store = useScoreboardStore()
 const sheet = useTemplateRef('sheet')

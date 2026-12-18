@@ -13,9 +13,9 @@
     <!-- Aviso se não houver jogadores -->
     <div
       v-if="store.enabledPlayers.length === 0"
-      class="rounded-lg bg-yellow-50 p-4 text-center"
+      class="rounded-lg bg-amber-50 p-4 text-center"
     >
-      <p class="text-yellow-800">
+      <p class="text-amber-800">
         Nenhum jogador habilitado para sorteio. Adicione e habilite jogadores
         primeiro.
       </p>
@@ -29,8 +29,8 @@
     <!-- Configuração do Sorteio -->
     <div v-else-if="creationMode === 'auto'">
       <!-- Info de jogadores -->
-      <div class="mb-6 rounded-lg bg-blue-50 p-4">
-        <p class="text-sm text-blue-800">
+      <div class="mb-6 rounded-lg bg-indigo-50 p-4">
+        <p class="text-sm text-indigo-900">
           <span class="font-semibold">{{ store.enabledPlayers.length }}</span>
           {{
             store.enabledPlayers.length === 1
@@ -43,48 +43,23 @@
 
       <!-- Configurações -->
       <div class="mb-6 space-y-4">
-        <!-- Quantidade de equipes -->
-        <UFormField
-          label="Quantidade de Equipes"
-          :help="`Mínimo: ${MIN_TEAMS} | Máximo: ${maxTeams}`"
-        >
-          <UInputNumber
-            v-model="numberOfTeams"
-            :min="MIN_TEAMS"
-            :max="maxTeams"
-            class="w-full"
-          />
-        </UFormField>
-
-        <!-- Jogadores por equipe (opcional) -->
+        <!-- Jogadores por equipe (preferência da turma, salva) -->
         <UFormField
           label="Jogadores por Equipe"
-          hint="opcional"
-          help="Em branco, todos jogam. Preenchido, quem sobrar fica de fora."
+          help="Com quantas pessoas vocês gostam de jogar. Quem sobrar forma uma equipe incompleta, completada pelo time que perder quando chegar a vez dela."
         >
-          <div class="flex gap-2">
-            <UInputNumber
-              v-model.optional="playersPerTeam"
-              :min="1"
-              :max="maxPlayersPerTeam"
-              placeholder="Todos jogam"
-              data-testid="players-per-team"
-              class="flex-1"
-            />
-            <UButton
-              v-if="playersPerTeam !== undefined"
-              color="neutral"
-              variant="ghost"
-              icon="i-heroicons-x-mark"
-              aria-label="Limpar: todos jogam"
-              @click="playersPerTeam = undefined"
-            />
-          </div>
+          <UInputNumber
+            :model-value="store.preferredTeamSize"
+            :min="1"
+            :max="maxPlayersPerTeam"
+            data-testid="players-per-team"
+            class="w-full"
+            @update:model-value="onTeamSizeChange"
+          />
         </UFormField>
         <p
-          v-if="teamSizeLabel"
           class="-mt-2 text-xs font-semibold"
-          :class="isValidPlayersPerTeam ? 'text-primary' : 'text-error'"
+          :class="isValidTeamSize ? 'text-primary' : 'text-error'"
         >
           {{ teamSizeLabel }}
         </p>
@@ -105,7 +80,7 @@
 
       <!-- Preview dos jogadores -->
       <div class="mb-6">
-        <h3 class="mb-3 text-sm font-medium text-gray-700">
+        <h3 class="mb-3 font-headline text-sm text-zinc-700">
           Jogadores no Sorteio
         </h3>
         <div class="max-h-48 overflow-y-auto rounded-lg border p-4">
@@ -144,7 +119,7 @@
 
       <!-- Controles de Equipes -->
       <div class="mb-4 flex items-center justify-between">
-        <p class="text-sm text-gray-600">
+        <p class="text-sm text-zinc-600">
           {{ manualTeams.length }}
           {{ manualTeams.length === 1 ? 'equipe' : 'equipes' }}
         </p>
@@ -171,8 +146,8 @@
       </div>
 
       <!-- Pool de Jogadores Não Alocados -->
-      <div class="mb-4 rounded-lg border-2 border-dashed border-gray-300 p-3">
-        <h3 class="mb-2 text-sm font-medium text-gray-700">
+      <div class="mb-4 rounded-lg border-2 border-dashed border-zinc-300 p-3">
+        <h3 class="mb-2 font-headline text-sm text-zinc-700">
           Jogadores Disponíveis ({{ unassignedPlayers.length }})
         </h3>
         <div v-if="unassignedPlayers.length > 0" class="flex flex-wrap gap-2">
@@ -185,7 +160,7 @@
             <PlayerBadge :player="player" />
           </button>
         </div>
-        <p v-else class="text-sm text-gray-500">
+        <p v-else class="text-sm text-zinc-500">
           Todos os jogadores foram alocados
         </p>
       </div>
@@ -196,7 +171,7 @@
           v-for="(team, index) in manualTeams"
           :key="index"
           class="flex flex-col rounded-lg border-2 p-3"
-          :class="teamPalette(index).card"
+          :class="[teamTone(index).border, teamTone(index).soft]"
         >
           <div class="mb-2 flex items-center justify-between">
             <input
@@ -204,7 +179,7 @@
               type="text"
               class="flex-1 rounded border-none bg-transparent text-base
                 font-bold focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-              :class="teamPalette(index).title"
+              :class="teamTone(index).text"
               placeholder="Nome da Equipe"
             />
             <UButton
@@ -221,7 +196,7 @@
 
           <div
             class="mb-2 min-h-20 rounded border-2 border-dashed p-2"
-            :class="'border-gray-300 bg-white/30'"
+            :class="'border-zinc-300 bg-white/30'"
           >
             <div v-if="team.members.length > 0" class="flex flex-wrap gap-2">
               <div
@@ -242,7 +217,7 @@
                 />
               </div>
             </div>
-            <p v-else class="text-center text-sm text-gray-500">
+            <p v-else class="text-center text-sm text-zinc-500">
               Nenhum jogador
             </p>
           </div>
@@ -260,7 +235,7 @@
       @update:open="(open: boolean) => !open && closeTeamSelectionModal()"
     >
       <template #body>
-        <div v-if="playerToAssign" class="mb-4 rounded-lg bg-blue-50 p-3">
+        <div v-if="playerToAssign" class="mb-4 rounded-lg bg-indigo-50 p-3">
           <PlayerBadge :player="playerToAssign" layout="horizontal" />
         </div>
 
@@ -269,15 +244,15 @@
             v-for="(team, index) in manualTeams"
             :key="index"
             class="flex w-full items-center justify-between rounded-lg border-2
-              p-3 transition-colors hover:bg-gray-50"
-            :class="teamPalette(index).card"
+              p-3 transition-colors hover:bg-zinc-50"
+            :class="[teamTone(index).border, teamTone(index).soft]"
             @click="assignPlayerToTeamFromModal(index)"
           >
             <div class="text-left">
-              <p class="font-semibold" :class="teamPalette(index).title">
+              <p class="font-semibold" :class="teamTone(index).text">
                 {{ team.name }}
               </p>
-              <p class="text-xs text-gray-600">
+              <p class="text-xs text-zinc-600">
                 {{ team.members.length }}
                 {{ team.members.length === 1 ? 'jogador' : 'jogadores' }} ·
                 Peso: {{ teamWeight(team) }}
@@ -285,7 +260,7 @@
             </div>
             <UIcon
               name="i-heroicons-arrow-right"
-              class="size-5 text-gray-400"
+              class="size-5 text-zinc-400"
             />
           </button>
         </div>
@@ -335,11 +310,7 @@
           class="justify-center"
           size="lg"
           label="Sortear Equipes"
-          :disabled="
-            store.enabledPlayers.length === 0 ||
-            !isValidNumberOfTeams ||
-            !isValidPlayersPerTeam
-          "
+          :disabled="store.enabledPlayers.length === 0 || !isValidTeamSize"
           @click="handleDraw"
         />
         <UButton
@@ -383,13 +354,13 @@ const DRAW_TYPE_ITEMS = [
     value: 'balanced',
     label: 'Balanceado',
     description:
-      'Espalha cabeças de chave; equilibra posições, habilidade e gênero (nessa ordem)',
+      'Espalha cabeças de chave, mulheres e deficiências; depois equilibra funções, habilidade e gênero (nessa ordem)',
   },
   {
     value: 'random',
     label: 'Aleatório',
     description:
-      'Ignora habilidade; espalha cabeças de chave e equilibra posições e gênero',
+      'Ignora habilidade; espalha cabeças de chave, mulheres e deficiências e equilibra posições e gênero',
   },
 ]
 
@@ -399,26 +370,7 @@ const selectMode = (mode: string | number) => {
 }
 
 // Estados do modo automático
-const MIN_TEAMS = 2
-const DEFAULT_TEAMS = 2
-const DEFAULT_PLAYERS_PER_TEAM = 4
-const numberOfTeams = ref(
-  Math.max(MIN_TEAMS, Math.min(DEFAULT_TEAMS, store.enabledPlayers.length)),
-)
 const drawType = ref<'balanced' | 'random'>('balanced')
-/**
- * Vazio = todos jogam (tamanhos diferem em no máximo 1). O padrão é limitado
- * ao que cabe com os jogadores habilitados, para não abrir já inválido.
- */
-const playersPerTeam = ref<number | undefined>(
-  Math.max(
-    1,
-    Math.min(
-      DEFAULT_PLAYERS_PER_TEAM,
-      Math.floor(store.enabledPlayers.length / numberOfTeams.value),
-    ),
-  ),
-)
 const showPreview = ref(false)
 const sheetTitle = computed(() => {
   if (showPreview.value) return 'Equipes Sorteadas'
@@ -431,64 +383,41 @@ const selectedPlayer = ref<Player | null>(null)
 const showTeamSelectionModal = ref(false)
 const playerToAssign = ref<Player | null>(null)
 
-const maxTeams = computed(() =>
-  Math.max(MIN_TEAMS, store.enabledPlayers.length),
-)
-
-const isValidNumberOfTeams = computed(
-  () =>
-    Number.isInteger(numberOfTeams.value) &&
-    numberOfTeams.value >= MIN_TEAMS &&
-    numberOfTeams.value <= store.enabledPlayers.length,
-)
-
 const plural = (count: number, singular: string, pluralForm: string) =>
   count === 1 ? singular : pluralForm
 
-/** Tamanho fixo informado, ou `undefined` quando todos jogam. */
-const fixedTeamSize = computed(() => playersPerTeam.value)
-
+/** Pelo menos 2 equipes: uma completa e outra (completa ou não). */
 const maxPlayersPerTeam = computed(() =>
-  isValidNumberOfTeams.value
-    ? Math.floor(store.enabledPlayers.length / numberOfTeams.value)
-    : store.enabledPlayers.length,
+  Math.max(1, store.enabledPlayers.length - 1),
 )
 
-const isValidPlayersPerTeam = computed(() => {
-  const size = fixedTeamSize.value
-  if (size === undefined) return true
-  return Number.isInteger(size) && size >= 1 && size <= maxPlayersPerTeam.value
+const onTeamSizeChange = (value: number | null | undefined) => {
+  if (typeof value === 'number') store.setPreferredTeamSize(value)
+}
+
+/** Equipes completas e quantos sobram para a equipe incompleta. */
+const teamSplit = computed(() => {
+  const size = store.preferredTeamSize
+  const total = store.enabledPlayers.length
+  const fullTeams = Math.floor(total / size)
+  return { size, fullTeams, leftover: total - fullTeams * size }
 })
 
-/** Ex.: "2 equipes de 6 e 1 de 5 jogadores" ou "2 equipes de 4 jogadores · 2 de fora". */
+const isValidTeamSize = computed(() => {
+  const { fullTeams, leftover } = teamSplit.value
+  return fullTeams >= 1 && fullTeams + (leftover > 0 ? 1 : 0) >= 2
+})
+
+/** Ex.: "2 equipes de 4 jogadores + 1 incompleta de 2". */
 const teamSizeLabel = computed(() => {
-  if (!isValidNumberOfTeams.value) return ''
-
+  const { size, fullTeams, leftover } = teamSplit.value
   const total = store.enabledPlayers.length
-  const teams = numberOfTeams.value
-  const teamsWord = plural(teams, 'equipe', 'equipes')
-  const size = fixedTeamSize.value
-
-  if (size !== undefined) {
-    if (!isValidPlayersPerTeam.value) {
-      return `Máximo de ${maxPlayersPerTeam.value} por equipe com ${teams} ${teamsWord} e ${total} jogadores`
-    }
-    const bench = total - teams * size
-    const benchLabel =
-      bench > 0
-        ? ` + 1 de ${bench} ${plural(bench, 'jogador', 'jogadores')}`
-        : ''
-    return `${teams} ${teamsWord} de ${size} ${plural(size, 'jogador', 'jogadores')}${benchLabel}`
+  if (!isValidTeamSize.value) {
+    return `Com ${total} jogadores não dá para formar 2 equipes de ${size}.`
   }
 
-  const smallSize = Math.floor(total / teams)
-  const largeCount = total % teams
-  const smallCount = teams - largeCount
-
-  if (largeCount === 0) {
-    return `${teams} ${teamsWord} de ${smallSize} jogadores`
-  }
-  return `${largeCount} ${plural(largeCount, 'equipe', 'equipes')} de ${smallSize + 1} e ${smallCount} de ${smallSize} jogadores`
+  const full = `${fullTeams} ${plural(fullTeams, 'equipe', 'equipes')} de ${size} ${plural(size, 'jogador', 'jogadores')}`
+  return leftover > 0 ? `${full} + 1 incompleta de ${leftover}` : full
 })
 
 // Jogadores não alocados no modo manual
@@ -517,19 +446,12 @@ const canConfirmManualTeams = computed(() => {
 
 const handleDraw = () => {
   try {
-    if (!isValidNumberOfTeams.value) {
-      notify.error(
-        `Escolha entre ${MIN_TEAMS} e ${store.enabledPlayers.length} equipes.`,
-      )
-      return
-    }
-
-    if (!isValidPlayersPerTeam.value) {
+    if (!isValidTeamSize.value) {
       notify.error(teamSizeLabel.value)
       return
     }
 
-    store.drawTeams(numberOfTeams.value, drawType.value, fixedTeamSize.value)
+    store.drawTeams(store.preferredTeamSize, drawType.value)
     showPreview.value = true
   } catch (error) {
     console.error('Erro ao sortear equipes:', error)

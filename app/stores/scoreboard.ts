@@ -1,12 +1,25 @@
 import { defineStore } from 'pinia'
-import { TeamDrawer, type DrawStrategy } from '~/utils/teamDrawer'
+import {
+  TeamDrawer,
+  isVeryBalancedAlternative,
+  suggestGuests,
+  type DrawStrategy,
+} from '~/utils/teamDrawer'
 import {
   SKILL_DEFAULT,
   migrateLegacySkill,
+  normalizeDeficiencies,
   normalizePositions,
   normalizeSkill,
+  type PlayerDeficiencies,
   type PlayerPositions,
 } from '~/utils/playerProfile'
+import {
+  missingPlayers,
+  otherColor,
+  rotateAfterMatch,
+  syncQueue,
+} from '~/utils/matchQueue'
 import { attendanceMatchKey, planAttendance } from '~/utils/attendanceList'
 import {
   findDuplicateGroups,
@@ -35,6 +48,8 @@ export interface Player {
   weight: number
   gender: Gender
   positions: PlayerPositions
+  /** Deficiências: o sorteio espalha esses jogadores entre as equipes. */
+  deficiencies: PlayerDeficiencies
   /** Cabeça de chave: o sorteio espalha esses jogadores entre as equipes. */
   seed: boolean
   enabled: boolean
@@ -45,6 +60,11 @@ export interface Team {
   name: string
   score: number
   members: Player[]
+  /**
+   * Só nas equipes em quadra: jogadores emprestados pelo time que perdeu para
+   * completar a equipe nesta partida. Não fazem parte de `members`.
+   */
+  guests?: Player[]
 }
 
 export interface PlayerImportData {
@@ -52,6 +72,7 @@ export interface PlayerImportData {
   weight?: number
   gender?: Gender
   positions?: Partial<PlayerPositions>
+  deficiencies?: Partial<PlayerDeficiencies>
   seed?: boolean
   enabled?: boolean
 }
@@ -65,7 +86,8 @@ export interface PairRuleImportData {
 /**
  * Formato de transferência atual.
  * - v5: habilidade na escala 1–10 e posições. Até a v4 a escala era 1–5, e
- *   esses dados são convertidos na importação.
+ *   esses dados são convertidos na importação. `deficiencies` é opcional:
+ *   versões que não o conhecem simplesmente o ignoram.
  * - As regras ficam em `pairRules` (e não em `cannotPairRules`, usado até a
  *   v3) de propósito: versões antigas do app ignoram o campo novo em vez de
  *   importar uma regra "deve jogar junto" como se fosse "não pode jogar junto".
@@ -94,6 +116,12 @@ const STORAGE_KEY = PLAYER_STORAGE_KEYS.players
 const TEAMS_STORAGE_KEY = PLAYER_STORAGE_KEYS.teams
 const ALL_TEAMS_STORAGE_KEY = PLAYER_STORAGE_KEYS.allTeams
 const CONSTRAINTS_STORAGE_KEY = 'scoreboard-constraints'
+/** Fila de equipes e tamanho das equipes da partida (para completar a incompleta). */
+const MATCH_STORAGE_KEY = 'scoreboard-match'
+const SETTINGS_STORAGE_KEY = 'scoreboard-settings'
+
+/** Com quantas pessoas por equipe a turma gosta de jogar. */
+export const DEFAULT_PREFERRED_TEAM_SIZE = 4
 
 export const useScoreboardStore = defineStore('scoreboard', {
   state: () => ({
@@ -104,6 +132,17 @@ export const useScoreboardStore = defineStore('scoreboard', {
     } as Teams,
     allTeams: [] as Team[], // Para sortear múltiplas equipes
     pairRules: [] as PairRule[],
+    /** Equipes esperando para jogar, na ordem de entrada (nomes de `allTeams`). */
+    queue: [] as string[],
+    /**
+     * Tamanho das equipes nas partidas do sorteio atual; equipes menores são
+     * completadas pelo time que perdeu. `null` = não completar (todos jogam
+     * ou equipes montadas à mão).
+     */
+    matchTeamSize: null as number | null,
+    preferredTeamSize: DEFAULT_PREFERRED_TEAM_SIZE,
+    /** Divisão alternativa (todos jogam) sugerida no último sorteio, quando muito equilibrada. */
+    alternativeDraw: null as Team[] | null,
   }),
 
   getters: {
@@ -132,17 +171,22 @@ export const useScoreboardStore = defineStore('scoreboard', {
         weight: normalizeSkill(player.weight),
         gender: this.normalizeGender(player.gender),
         positions: normalizePositions(player.positions),
+        deficiencies: normalizeDeficiencies(player.deficiencies),
         seed: player.seed === true,
       }
     },
 
     normalizeStoredTeam(team: Team): Team {
-      return {
+      const normalizeList = (list: unknown) =>
+        Array.isArray(list)
+          ? list.map((member: Player) => this.normalizeStoredPlayer(member))
+          : []
+      const normalized: Team = {
         ...team,
-        members: Array.isArray(team?.members)
-          ? team.members.map((member) => this.normalizeStoredPlayer(member))
-          : [],
+        members: normalizeList(team?.members),
       }
+      if (team?.guests) normalized.guests = normalizeList(team.guests)
+      return normalized
     },
 
     /** Cria um jogador a partir de dados importados; retorna `null` se não houver nome. */
@@ -156,6 +200,7 @@ export const useScoreboardStore = defineStore('scoreboard', {
         weight: normalizeSkill(player.weight ?? SKILL_DEFAULT),
         gender: this.normalizeGender(player.gender),
         positions: normalizePositions(player.positions),
+        deficiencies: normalizeDeficiencies(player.deficiencies),
         seed: player.seed === true,
         enabled: typeof player.enabled === 'boolean' ? player.enabled : true,
         createdAt: Date.now(),
@@ -176,6 +221,7 @@ export const useScoreboardStore = defineStore('scoreboard', {
         weight: player.weight,
         gender: player.gender,
         positions: { ...player.positions },
+        deficiencies: { ...player.deficiencies },
         seed: player.seed,
         enabled: player.enabled,
       }))
@@ -552,6 +598,55 @@ export const useScoreboardStore = defineStore('scoreboard', {
       }
     },
 
+    loadMatch() {
+      if (!import.meta.client) return
+      try {
+        const data = JSON.parse(localStorage.getItem(MATCH_STORAGE_KEY) ?? '{}')
+        const size = data?.matchTeamSize
+        this.matchTeamSize = Number.isInteger(size) && size > 0 ? size : null
+        const stored = Array.isArray(data?.queue)
+          ? data.queue.filter((name: unknown) => typeof name === 'string')
+          : []
+        this.queue = syncQueue(this.teamNames(), this.onCourtNames(), stored)
+      } catch (e) {
+        console.error('Erro ao carregar a fila de equipes:', e)
+      }
+    },
+
+    saveMatch() {
+      if (import.meta.client) {
+        localStorage.setItem(
+          MATCH_STORAGE_KEY,
+          JSON.stringify({
+            queue: this.queue,
+            matchTeamSize: this.matchTeamSize,
+          }),
+        )
+      }
+    },
+
+    loadSettings() {
+      if (!import.meta.client) return
+      try {
+        const data = JSON.parse(
+          localStorage.getItem(SETTINGS_STORAGE_KEY) ?? '{}',
+        )
+        const size = data?.preferredTeamSize
+        if (Number.isInteger(size) && size > 0) this.preferredTeamSize = size
+      } catch (e) {
+        console.error('Erro ao carregar as preferências:', e)
+      }
+    },
+
+    saveSettings() {
+      if (import.meta.client) {
+        localStorage.setItem(
+          SETTINGS_STORAGE_KEY,
+          JSON.stringify({ preferredTeamSize: this.preferredTeamSize }),
+        )
+      }
+    },
+
     saveAllTeams() {
       if (import.meta.client) {
         localStorage.setItem(
@@ -567,6 +662,7 @@ export const useScoreboardStore = defineStore('scoreboard', {
       weight: number = SKILL_DEFAULT,
       gender: Gender = 'M',
       positions?: Partial<PlayerPositions>,
+      deficiencies?: Partial<PlayerDeficiencies>,
     ) {
       const newPlayer: Player = {
         id: Date.now().toString(),
@@ -574,6 +670,7 @@ export const useScoreboardStore = defineStore('scoreboard', {
         weight: normalizeSkill(weight),
         gender,
         positions: normalizePositions(positions),
+        deficiencies: normalizeDeficiencies(deficiencies),
         seed: false,
         enabled: true,
         createdAt: Date.now(),
@@ -691,6 +788,9 @@ export const useScoreboardStore = defineStore('scoreboard', {
         }
         if (updates.positions !== undefined) {
           player.positions = normalizePositions(updates.positions)
+        }
+        if (updates.deficiencies !== undefined) {
+          player.deficiencies = normalizeDeficiencies(updates.deficiencies)
         }
         if (updates.enabled !== undefined) {
           player.enabled = updates.enabled
@@ -815,55 +915,174 @@ export const useScoreboardStore = defineStore('scoreboard', {
     },
 
     // Teams
+    /** Guarda com quantas pessoas por equipe a turma gosta de jogar. */
+    setPreferredTeamSize(size: number) {
+      if (!Number.isInteger(size) || size < 1) return
+      this.preferredTeamSize = size
+      this.saveSettings()
+    },
+
     /**
-     * Sorteia `numberOfTeams` equipes. Com `playersPerTeam`, cada equipe tem
-     * exatamente esse tamanho e quem sobra forma uma equipe a mais (menor).
+     * Sorteia equipes completas de `playersPerTeam` e, se sobrar alguém, uma
+     * equipe incompleta a mais (completada pelo time que perder quando chegar
+     * a vez dela). No modo balanceado, também procura a divisão em que todos
+     * jogam com uma equipe a mais (ex.: 4/3/3) e a guarda em `alternativeDraw`
+     * quando ela fica muito equilibrada.
      */
-    drawTeams(
-      numberOfTeams: number,
-      strategy: DrawStrategy = 'balanced',
-      playersPerTeam?: number,
-    ) {
-      const drawer = new TeamDrawer(
-        this.enabledPlayers,
-        numberOfTeams,
+    drawTeams(playersPerTeam: number, strategy: DrawStrategy = 'balanced') {
+      const players = this.enabledPlayers
+      const fullTeams = Math.floor(players.length / playersPerTeam)
+      const leftover = players.length - fullTeams * playersPerTeam
+      if (fullTeams < 1 || fullTeams + (leftover > 0 ? 1 : 0) < 2) {
+        throw new Error(
+          `Com ${players.length} jogadores não dá para formar 2 equipes de ${playersPerTeam}.`,
+        )
+      }
+
+      const main = new TeamDrawer(
+        players,
+        fullTeams,
         this.pairRules,
         playersPerTeam,
-      )
-      const { teams, bench } = drawer.draw(strategy)
-      if (bench.length > 0) {
-        teams.push({
-          name: `EQUIPE ${teams.length + 1}`,
-          score: 0,
-          members: bench,
-        })
+      ).draw(strategy)
+
+      this.alternativeDraw = null
+      if (leftover > 0 && strategy === 'balanced') {
+        try {
+          const alternative = new TeamDrawer(
+            players,
+            fullTeams + 1,
+            this.pairRules,
+          ).draw('balanced', { maxStrengthSpread: 0 })
+          if (isVeryBalancedAlternative(alternative.balance, main.balance)) {
+            this.alternativeDraw = alternative.teams
+          }
+        } catch {
+          // Sem divisão alternativa viável (ex.: regras de dupla): só não sugere.
+        }
       }
-      this.allTeams = teams
 
-      // Atualizar times red e blue com os primeiros da lista
-      if (this.allTeams[0]) this.teams.red = { ...this.allTeams[0] }
-      if (this.allTeams[1]) this.teams.blue = { ...this.allTeams[1] }
-
-      this.saveTeams()
-      this.saveAllTeams()
+      this.applyTeams(main.teams, playersPerTeam)
       return this.allTeams
     },
 
+    /** Troca o sorteio atual pela divisão alternativa sugerida (todos jogam). */
+    useAlternativeDraw() {
+      if (!this.alternativeDraw) return false
+      this.applyTeams(this.alternativeDraw, null)
+      this.alternativeDraw = null
+      return true
+    },
+
     saveManualTeams(teams: Team[]) {
-      // Reseta scores das equipes manuais
-      const teamsWithScores = teams.map((team) => ({
-        ...team,
-        score: 0,
-      }))
+      this.alternativeDraw = null
+      this.applyTeams(teams, null)
+    },
 
-      this.allTeams = teamsWithScores
-
-      // Atualizar times red e blue com os primeiros da lista
+    /**
+     * Novo conjunto de equipes: as duas primeiras vão para a quadra, as demais
+     * formam a fila, e os placares começam zerados.
+     */
+    applyTeams(teams: Team[], matchTeamSize: number | null) {
+      this.allTeams = teams.map((team) => ({ ...team, score: 0 }))
+      this.matchTeamSize = matchTeamSize
       if (this.allTeams[0]) this.teams.red = { ...this.allTeams[0] }
       if (this.allTeams[1]) this.teams.blue = { ...this.allTeams[1] }
+      this.queue = syncQueue(this.teamNames(), this.onCourtNames(), [])
 
       this.saveTeams()
       this.saveAllTeams()
+      this.saveMatch()
+    },
+
+    teamNames() {
+      return this.allTeams.map((team) => team.name)
+    },
+
+    onCourtNames() {
+      return [this.teams.red.name, this.teams.blue.name]
+    },
+
+    /**
+     * Prévia do fim da partida: quem sai, quem entra e, para cada equipe que
+     * vai jogar incompleta, quantos jogadores faltam e uma sugestão de quem do
+     * time que perdeu a completa (equilibrando contra o adversário).
+     */
+    planNextMatch(winner: TeamColor) {
+      const rotation = rotateAfterMatch(
+        {
+          red: this.teams.red.name,
+          blue: this.teams.blue.name,
+          queue: this.queue,
+        },
+        winner,
+      )
+      const findTeam = (name: string) =>
+        this.allTeams.find((team) => team.name === name)
+      const lineup = (color: TeamColor) =>
+        color === winner
+          ? this.teams[winner].members
+          : (findTeam(rotation.incoming)?.members ?? [])
+      // Quem perdeu empresta jogadores, a não ser que volte para a quadra
+      // (só duas equipes: revanche), quando não sobra ninguém de fora.
+      const donors =
+        rotation.incoming === rotation.loser
+          ? []
+          : (findTeam(rotation.loser)?.members ?? [])
+
+      const guests: Record<TeamColor, Player[]> = { red: [], blue: [] }
+      const needed: Record<TeamColor, number> = { red: 0, blue: 0 }
+      let available = [...donors]
+      ;([winner, rotation.incomingColor] as TeamColor[]).forEach((color) => {
+        needed[color] = missingPlayers(lineup(color).length, this.matchTeamSize)
+        if (needed[color] === 0) return
+        const opponent = otherColor(color)
+        guests[color] = suggestGuests(
+          lineup(color),
+          [...lineup(opponent), ...guests[opponent]],
+          available,
+          needed[color],
+          this.pairRules,
+        )
+        available = available.filter(
+          (player) => !guests[color].includes(player),
+        )
+      })
+
+      return { rotation, donors, needed, guests }
+    },
+
+    /**
+     * Encerra a partida: quem venceu fica, quem perdeu vai para o fim da fila
+     * e entra a primeira da fila. `guests` são os emprestados do perdedor que
+     * completam cada equipe só nesta partida (ver `planNextMatch`).
+     */
+    finishMatch(
+      winner: TeamColor,
+      guests: Partial<Record<TeamColor, Player[]>> = {},
+    ) {
+      const { rotation } = this.planNextMatch(winner)
+      const incoming = this.allTeams.find(
+        (team) => team.name === rotation.incoming,
+      )
+      if (!incoming) return false
+
+      this.teams[winner] = {
+        ...this.teams[winner],
+        score: 0,
+        guests: [...(guests[winner] ?? [])],
+      }
+      this.teams[rotation.incomingColor] = {
+        ...incoming,
+        members: [...incoming.members],
+        score: 0,
+        guests: [...(guests[rotation.incomingColor] ?? [])],
+      }
+      this.queue = rotation.queue
+
+      this.saveTeams()
+      this.saveMatch()
+      return true
     },
 
     /** Troca dois jogadores de equipe (precisam estar em equipes diferentes dentro de `allTeams`). */
@@ -941,6 +1160,18 @@ export const useScoreboardStore = defineStore('scoreboard', {
         )
         if (source) this.teams[color].members = [...source.members]
       })
+      // Um emprestado que passou a ser da equipe em quadra deixa de ser emprestado.
+      const onCourtIds = new Set(
+        [...this.teams.red.members, ...this.teams.blue.members].map(
+          (member) => member.id,
+        ),
+      )
+      ;(['red', 'blue'] as const).forEach((color) => {
+        const team = this.teams[color]
+        if (team.guests) {
+          team.guests = team.guests.filter((guest) => !onCourtIds.has(guest.id))
+        }
+      })
       this.saveTeams()
       this.saveAllTeams()
     },
@@ -957,9 +1188,12 @@ export const useScoreboardStore = defineStore('scoreboard', {
       }
     },
 
+    /** Escolha manual de quem está em quadra: sem emprestados, e a fila se ajusta. */
     setSelectedTeam(color: TeamColor, team: Team) {
-      this.teams[color] = { ...team }
+      this.teams[color] = { ...team, guests: [] }
+      this.queue = syncQueue(this.teamNames(), this.onCourtNames(), this.queue)
       this.saveTeams()
+      this.saveMatch()
     },
 
     swapSelectedTeams() {
@@ -984,13 +1218,17 @@ export const useScoreboardStore = defineStore('scoreboard', {
       }
       this.allTeams = []
       this.pairRules = []
+      this.queue = []
+      this.matchTeamSize = null
+      this.alternativeDraw = null
 
-      // Limpa o localStorage
+      // Limpa o localStorage (a preferência de tamanho de equipe é mantida)
       if (import.meta.client) {
         localStorage.removeItem(STORAGE_KEY)
         localStorage.removeItem(TEAMS_STORAGE_KEY)
         localStorage.removeItem(ALL_TEAMS_STORAGE_KEY)
         localStorage.removeItem(CONSTRAINTS_STORAGE_KEY)
+        localStorage.removeItem(MATCH_STORAGE_KEY)
       }
     },
 
@@ -1003,6 +1241,8 @@ export const useScoreboardStore = defineStore('scoreboard', {
       this.loadTeams()
       this.loadAllTeams()
       this.loadConstraints()
+      this.loadMatch()
+      this.loadSettings()
     },
   },
 })
