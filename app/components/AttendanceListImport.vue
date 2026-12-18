@@ -1,9 +1,5 @@
 <template>
-  <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
-    <label class="mb-2 block text-xs font-semibold text-zinc-700">
-      Lista de presença (WhatsApp ou um nome por linha)
-    </label>
-
+  <AppPanel muted title="Lista de presença (WhatsApp ou um nome por linha)">
     <template v-if="!preview">
       <p class="mb-2 text-xs text-zinc-500">
         Cole a lista do grupo: as linhas numeradas viram jogadores e o título é
@@ -12,6 +8,7 @@
       </p>
       <UTextarea
         v-model="text"
+        aria-label="Lista de presença"
         :rows="6"
         placeholder="Vôlei sexta 21h
 
@@ -64,10 +61,15 @@
         </li>
       </ul>
 
-      <p v-if="disabledNames.length > 0" class="mt-2 text-xs text-amber-700">
-        Serão desabilitados ({{ disabledNames.length }}):
-        {{ disabledNames.join(', ') }}
-      </p>
+      <UAlert
+        v-if="disabledNames.length > 0"
+        class="mt-2"
+        color="warning"
+        variant="soft"
+        icon="i-heroicons-user-minus"
+        :title="`Serão desabilitados (${disabledNames.length})`"
+        :description="disabledNames.join(', ')"
+      />
 
       <div class="mt-3 flex gap-2">
         <UButton
@@ -85,7 +87,7 @@
         />
       </div>
     </template>
-  </div>
+  </AppPanel>
 </template>
 
 <script setup lang="ts">

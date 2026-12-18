@@ -82,6 +82,7 @@ test('catálogo /design renderiza as seções (dev)', async ({ page }) => {
     'tags',
     'alerts',
     'cards',
+    'panels',
     'scoreboard',
   ]) {
     await expect(page.getByTestId(`ds-${section}`)).toBeVisible()

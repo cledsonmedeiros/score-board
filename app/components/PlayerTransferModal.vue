@@ -7,12 +7,10 @@
         Compartilhe jogadores e restrições via QR Code ou copiando o Base64.
       </p>
 
-      <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
-        <label class="mb-2 block text-xs font-semibold text-zinc-700">
-          Base64 dos dados (jogadores + regras)
-        </label>
+      <AppPanel muted title="Base64 dos dados (jogadores + regras)">
         <UTextarea
           :model-value="exportBase64"
+          aria-label="Base64 dos dados"
           readonly
           :rows="4"
           class="w-full"
@@ -25,12 +23,9 @@
           label="Copiar Base64"
           @click="handleCopyBase64"
         />
-      </div>
+      </AppPanel>
 
-      <div class="rounded-lg border border-zinc-200 p-3">
-        <label class="mb-2 block text-xs font-semibold text-zinc-700">
-          QR Code
-        </label>
+      <AppPanel title="QR Code">
         <div class="flex justify-center rounded-lg bg-white p-3">
           <img
             v-if="qrCodeDataUrl"
@@ -42,7 +37,7 @@
             Erro ao gerar QR Code
           </div>
         </div>
-      </div>
+      </AppPanel>
     </div>
 
     <div v-else class="space-y-4">
@@ -51,12 +46,10 @@
         presença habilita quem vai jogar no dia.
       </p>
 
-      <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
-        <label class="mb-2 block text-xs font-semibold text-zinc-700">
-          Colar Base64
-        </label>
+      <AppPanel muted title="Colar Base64">
         <UTextarea
           v-model="importBase64"
+          aria-label="Base64 para importar"
           :rows="4"
           placeholder="Cole aqui o conteúdo Base64"
           class="w-full"
@@ -70,17 +63,13 @@
           :disabled="!importBase64.trim()"
           @click="handleImportBase64"
         />
-      </div>
+      </AppPanel>
 
       <AttendanceListImport
         @feedback="(type, message) => setFeedback(type, message)"
       />
 
-      <div class="rounded-lg border border-zinc-200 p-3">
-        <label class="mb-2 block text-xs font-semibold text-zinc-700">
-          Importar via câmera
-        </label>
-
+      <AppPanel title="Importar via câmera">
         <UButton
           block
           :color="cameraActive ? 'error' : 'primary'"
@@ -89,10 +78,14 @@
           @click="cameraActive ? stopCameraScan() : startCameraScan()"
         />
 
-        <p v-if="!isCameraSupported" class="mt-2 text-xs text-amber-700">
-          Este navegador não expõe acesso à câmera aqui (verifique se está em
-          HTTPS).
-        </p>
+        <UAlert
+          v-if="!isCameraSupported"
+          class="mt-2"
+          color="warning"
+          variant="soft"
+          icon="i-heroicons-exclamation-triangle"
+          title="Este navegador não expõe acesso à câmera aqui (verifique se está em HTTPS)."
+        />
 
         <div
           v-if="cameraActive"
@@ -134,24 +127,22 @@
             </div>
           </div>
         </div>
-      </div>
+      </AppPanel>
 
-      <div class="rounded-lg border border-zinc-200 p-3">
-        <label class="mb-2 block text-xs font-semibold text-zinc-700">
-          Importar via QR Code (imagem)
-        </label>
+      <AppPanel
+        title="Importar via QR Code (imagem)"
+        description="Selecione uma imagem contendo o QR Code para importar."
+      >
         <input
           type="file"
+          aria-label="Imagem com QR Code"
           accept="image/*"
           @change="handleQrImageSelected"
           class="block w-full text-sm text-zinc-700 file:mr-3 file:rounded-lg
             file:border-0 file:bg-indigo-50 file:px-3 file:py-2
-            file:font-semibold file:text-blue-700 hover:file:bg-blue-100"
+            file:font-semibold file:text-indigo-700 hover:file:bg-indigo-100"
         />
-        <p class="mt-2 text-xs text-zinc-500">
-          Selecione uma imagem contendo o QR Code para importar.
-        </p>
-      </div>
+      </AppPanel>
     </div>
 
     <UAlert
