@@ -217,6 +217,36 @@
         </div>
       </section>
 
+      <!-- Painéis -->
+      <section data-testid="ds-panels">
+        <h2 class="mb-3 font-headline text-xl">Painéis</h2>
+        <div class="flex flex-col gap-3">
+          <AppPanel muted title="Colar Base64">
+            <UTextarea
+              aria-label="Exemplo"
+              placeholder="Bloco principal da tela: fundo cinza claro"
+              :rows="2"
+              class="w-full"
+            />
+          </AppPanel>
+          <AppPanel
+            title="Importar via QR Code (imagem)"
+            description="Blocos secundários ficam com fundo branco."
+          >
+            <UButton
+              block
+              label="Escolher imagem"
+              color="neutral"
+              variant="soft"
+            />
+          </AppPanel>
+        </div>
+        <p class="mt-2 text-xs text-zinc-600">
+          Seções dentro de modais. Título em <code>font-headline</code>; avisos
+          dentro do bloco com <code>UAlert</code>, nunca texto colorido solto.
+        </p>
+      </section>
+
       <!-- Placar -->
       <section data-testid="ds-scoreboard">
         <h2 class="mb-3 font-headline text-xl">Placar</h2>
